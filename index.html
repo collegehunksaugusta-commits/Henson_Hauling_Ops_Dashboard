@@ -7822,8 +7822,8 @@ window.openEmailDraft = function(o){
       </div>
     </div>
     <div class="row">
-      <label>Estimate name (optional)
-        <input type="text" id="saveClientName" placeholder="e.g. Jane Customer — with packing">
+      <label>Add to the name (optional)
+        <input type="text" id="saveClientName" placeholder="Optional extra, e.g. with packing">
       </label>
       <div style="display:flex; align-items:flex-end; gap:8px; flex-wrap:wrap;">
         <button class="btn" id="saveClientBtn" type="button">Save</button>
@@ -25774,12 +25774,47 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     recalc();
   }
 
+  // Every saved estimate is listed the same way -- "MM/DD/YYYY -- Client Name"
+  // (the estimate's Date Issued, or the day it was first saved) plus any
+  // extra words typed into its name (e.g. "with packing") -- newest first.
+  // Names typed all in lower or upper case are shown capitalized.
+  const ldNameCase = s => { s = String(s || '').replace(/\s+/g, ' ').trim(); return (s === s.toLowerCase() || s === s.toUpperCase()) ? s.toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : s; };
+  function ldEstDate(c){
+    const iss = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String((c.data && c.data.issueDate) || '').trim());
+    if(iss) return new Date(Number(iss[3]), Number(iss[1]) - 1, Number(iss[2]));
+    const t = Number(c.id) > 1e12 ? Number(c.id) : Date.parse(c.savedAt || '');
+    return isNaN(t) ? new Date(0) : new Date(t);
+  }
+  const ldEstMDY = d => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  function ldEstName(c){
+    const label = String(c.label || ''), shipper = String((c.data && c.data.shipperName) || '').trim();
+    const name = shipper || label.split(/\s+[\u2014\u2013-]\s+/)[0] || 'Client';
+    // Anything else typed into the name (not the client's name, a date or a "(2)").
+    let extra = label;
+    if(name) extra = extra.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ');
+    extra = extra.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, ' ').replace(/\(\d+\)/g, ' ').replace(/^[\s\u2014\u2013\-\u00b7,:]+|[\s\u2014\u2013\-\u00b7,:]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+    if(!/[a-z]/i.test(extra) || extra.toLowerCase() === 'client') extra = '';
+    return `${ldEstMDY(ldEstDate(c))} \u2014 ${ldNameCase(name)}${extra ? ' \u00b7 ' + extra.replace(/^\((.*)\)$/, '$1') : ''}`;
+  }
+  // [{ c, name }] newest first; identical names get (2), (3)... oldest first.
+  function ldSortedEstimates(clients){
+    const rows = clients.map(c => ({ c, name: ldEstName(c), d: ldEstDate(c).getTime(), t: Date.parse(c.savedAt || '') || Number(c.id) || 0 }));
+    rows.sort((a, b) => b.d - a.d || b.t - a.t);
+    const seen = {};
+    rows.slice().reverse().forEach(r => { seen[r.name] = (seen[r.name] || 0) + 1; if(seen[r.name] > 1) r.name += ` (${seen[r.name]})`; });
+    return rows;
+  }
+  let ldNameById = {};
+  const ldLabelOf = c => ldNameById[String(c.id)] || ldEstName(c);
   async function refreshClientSelect(){
     const sel = document.getElementById('savedClientSelect');
     const clients = await getClientsAsync();
     const current = sel.value;
+    const rows = ldSortedEstimates(clients);
+    ldNameById = {}; rows.forEach(r => { ldNameById[String(r.c.id)] = r.name; });
+    const esc = x => String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
     sel.innerHTML = '<option value="">-- Select --</option>' +
-      clients.map(c => `<option value="${c.id}">${c.draft ? '\u26a0 Needs weight \u2014 ' : ''}${c.label}</option>`).join('');
+      rows.map(r => `<option value="${r.c.id}">${esc(r.name)}${r.c.draft ? ' \u2014 \u26a0 needs weight' : ''}</option>`).join('');
     if(clients.some(c => String(c.id) === current)) sel.value = current;
   }
 
@@ -25911,7 +25946,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     await refreshClientSelect();
     document.getElementById('savedClientSelect').value = entry.id;
     document.getElementById('saveClientName').value = '';
-    ldCurrentId = entry.id; ldCurrentLabel = entry.label; ldSavedAt = now; ldDirty = false;
+    ldCurrentId = entry.id; ldCurrentLabel = ldLabelOf(entry); ldSavedAt = now; ldDirty = false;
     ldShowState();
     return entry;
   }
@@ -25921,7 +25956,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     statusEl.textContent = 'Saving...'; statusEl.className = 'status';
     const wasOpen = !!ldCurrentId && !asNew;
     const entry = await ldSaveEstimate({ asNew });
-    if(entry){ statusEl.textContent = wasOpen ? `Updated "${entry.label}".` : `Saved "${entry.label}".`; statusEl.className = 'status ok'; }
+    if(entry){ statusEl.textContent = wasOpen ? `Updated "${ldLabelOf(entry)}".` : `Saved "${ldLabelOf(entry)}".`; statusEl.className = 'status ok'; }
     else { statusEl.textContent = !document.getElementById('shipperName').value.trim() && !(Number(document.getElementById('weight').value) > 0) ? 'Nothing to save yet \u2014 enter the shipper or the move details first.' : 'Could not save \u2014 the shared server may be unreachable. Check your connection and try again.'; statusEl.className = 'status err'; }
   }
   document.getElementById('saveClientBtn').addEventListener('click', () => ldManualSave(false));
@@ -25935,7 +25970,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
   async function ldAutoSaveBeforeOutput(){
     try{
       const entry = await ldSaveEstimate({ auto: true });
-      if(entry){ const st = document.getElementById('clientStatus'); st.textContent = `Saved automatically as "${entry.label}".`; st.className = 'status ok'; }
+      if(entry){ const st = document.getElementById('clientStatus'); st.textContent = `Saved automatically as "${ldLabelOf(entry)}".`; st.className = 'status ok'; }
     }catch(err){ console.error('Estimate auto-save failed:', err); }
   }
   window.ldAutoSaveBeforeOutput = ldAutoSaveBeforeOutput;
@@ -25956,8 +25991,8 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
       return;
     }
     restoreFormData(entry.data);
-    ldCurrentId = entry.id; ldCurrentLabel = entry.label; ldSavedAt = entry.savedAt || null; ldDirty = false; ldShowState();
-    statusEl.textContent = `Loaded "${entry.label}".`;
+    ldCurrentId = entry.id; ldCurrentLabel = ldLabelOf(entry); ldSavedAt = entry.savedAt || null; ldDirty = false; ldShowState();
+    statusEl.textContent = `Loaded "${ldLabelOf(entry)}".`;
     statusEl.className = 'status ok';
   });
 
@@ -26030,7 +26065,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     const matches = clients.filter(c => !c.draft && has(c, want)).sort((a, b) => b.id - a.id);
     // Near misses to point out a typo / different spelling.
     const similar = matches.length ? [] : clients.filter(c => !c.draft && want.some(w => w.length > 2 && new Set([...ldNameWords(c.data && c.data.shipperName), ...ldNameWords(c.label)]).has(w)))
-      .slice(0, 4).map(c => c.label || (c.data && c.data.shipperName) || '');
+      .slice(0, 4).map(c => ldLabelOf(c));
     return { matches, similar };
   }
   async function findMatchingSavedClient(clientName){
@@ -26056,7 +26091,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
         <div style="font-weight:800; font-size:17px;">Which Long Distance Estimate?</div>
         <p class="form-note" style="margin:4px 0 12px;">${esc(clientName)} has ${matches.length} saved estimates. Pick the one to include in this work package.</p>
         ${rows.map((r, i) => `<button type="button" class="ld-pick" data-i="${i}" style="display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px; cursor:pointer; font-family:inherit;">
-          <strong>${esc(r.c.label || (r.c.data && r.c.data.shipperName) || 'Estimate')}</strong><br>
+          <strong>${esc(ldLabelOf(r.c))}</strong><br>
           <span style="font-size:12.5px; color:var(--muted);">Saved ${r.c.savedAt ? new Date(r.c.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''}${r.total != null ? ' \u00b7 total $' + Number(r.total).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}${i === 0 ? ' \u00b7 most recent' : ''}</span></button>`).join('')}
         <button type="button" id="ldPickNone" style="background:none; border:none; color:var(--muted); text-decoration:underline; cursor:pointer; margin-top:4px;">Leave the Bill of Lading out</button>
       </div>`;
@@ -26077,7 +26112,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
       const bolEl = document.getElementById('printBOL');
       const html = bolEl.innerHTML;
       bolEl.innerHTML = '';
-      return { html, label: match.label || (match.data && match.data.shipperName) || clientName, savedAt: match.savedAt };
+      return { html, label: ldLabelOf(match), savedAt: match.savedAt };
     } finally {
       restoreFormData(snapshot); // never leave the live calculator altered
     }
