@@ -32000,9 +32000,11 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         <textarea id="omsc_editBody" rows="12" placeholder="The script\u2026" style="width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid #d8d4cc; border-radius:10px; font-family:inherit; font-size:15px; line-height:1.5; resize:vertical;">${omscEsc(s.body || '')}</textarea>
         <div style="display:flex; gap:8px; align-items:center; margin-top:10px;"><button type="button" class="btn-primary" id="omsc_editSave">Save Script</button>
           <button type="button" id="omsc_editCancel" style="background:#fff; border:1px solid #d8d4cc; border-radius:8px; padding:8px 14px; cursor:pointer;">Cancel</button><span class="status-msg" id="omsc_editStatus"></span></div></div>`;
-    const card = (s, k) => `<div style="background:#fff; border:1px solid #e9e5dc; border-radius:14px; padding:14px 18px; margin:0 0 14px;">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
-          <div style="font-size:18px; font-weight:800; color:#2f3d34;">${omscEsc(s.title || 'Untitled')}</div>
+    // Each script is its own card: a tinted title bar with its number and a
+    // green edge, clear space between cards.
+    const card = (s, k) => `<div style="background:#fff; border:1px solid #d6d0c3; border-left:6px solid var(--brand-green, #00843D); border-radius:12px; margin:0 0 22px; box-shadow:0 2px 6px rgba(0,0,0,.06); overflow:hidden;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; background:#eef4f0; border-bottom:1px solid #d9e4dc; padding:11px 16px;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;"><span style="flex-shrink:0; width:26px; height:26px; border-radius:50%; background:var(--brand-green, #00843D); color:#fff; font-size:13px; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">${k + 1}</span><span style="font-size:18px; font-weight:800; color:#2f3d34;">${omscEsc(s.title || 'Untitled')}</span></div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
             <button type="button" class="omsc-copy" data-i="${k}" title="Copy the script" style="background:#f4f7f5; border:1px solid #dfe8e2; border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Copy</button>
             ${omScriptsOwner ? `<button type="button" class="omsc-up" data-i="${k}" title="Move up" ${k === 0 ? 'disabled' : ''} style="background:#fff; border:1px solid #e3dfd6; border-radius:8px; padding:4px 8px; cursor:pointer;">\u2191</button>
@@ -32010,7 +32012,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
             <button type="button" class="omsc-edit" data-i="${k}" style="background:#fff; border:1px solid #e3dfd6; border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Edit</button>
             <button type="button" class="omsc-del" data-i="${k}" style="background:#fff; border:1px solid #f0d2cd; color:#b0473b; border-radius:8px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Delete</button>` : ''}
           </div></div>
-        <div style="margin-top:8px; font-size:15px; line-height:1.6; color:#2a2a2a; white-space:pre-wrap;">${omscEsc(s.body || '')}</div></div>`;
+        <div style="padding:14px 18px 16px; font-size:15px; line-height:1.6; color:#2a2a2a; white-space:pre-wrap;">${omscEsc(s.body || '')}</div></div>`;
     const list = omScripts.map((s, k) => omScriptEditing === s.id ? editor(s) : card(s, k)).join('');
     const adding = omScriptEditing === '__new' ? editor({}) : '';
     wrap.innerHTML = adding + (list || (adding ? '' : `<p class="form-note" style="margin:0;">${omScriptsOwner ? 'No scripts yet \u2014 click <strong>+ New Script</strong> to add the first one.' : 'No scripts yet.'}</p>`));
