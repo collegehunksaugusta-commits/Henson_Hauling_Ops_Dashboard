@@ -3455,7 +3455,7 @@ async function alertNewSafetyEvents(newIds) {
   const mode = ctx.settings.motiveAlerts || 'all';
   if (mode === 'off') return;
   const ids = new Set(newIds), since = Date.now() - 6 * 3600e3;
-  const hits = ctx.events.filter(e => ids.has(e.id) && e.counts && Date.parse(e.at) >= since)
+  const hits = ctx.events.filter(e => ids.has(e.id) && e.eligible && Date.parse(e.at) >= since)
     .filter(e => mode !== 'serious' || SAFETY_SERIOUS.has(e.type) || (e.type === 'speeding' && e.overMph >= 20))
     .sort((a, b) => String(a.at).localeCompare(String(b.at)));
   if (!hits.length) return;
@@ -3504,11 +3504,15 @@ function attributeSafetyEvents(store, trucks, ptiRecords, switches, reviews, set
       if (pick) { driver = pick.name; how = before.length ? pick.how : 'pti-later'; }
     }
     const rv = (reviews || {})[ev.id] || null;
-    if (rv && rv.status === 'reassigned' && rv.reassignTo) { driver = rv.reassignTo; how = 'reassigned'; }
-    let counts = !SAFETY_NOT_DRIVING.has(ev.type);
-    if (ev.type === 'speeding') counts = ev.overMph != null && ev.overMph >= threshold && ev.motiveStatus !== 'invalid';
-    if (rv && rv.status === 'void') counts = false;
-    return Object.assign({}, ev, { date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
+    if (rv && rv.reassignTo && (rv.status === 'reassigned' || rv.outcome)) { driver = rv.reassignTo; how = 'reassigned'; }
+    // eligible: the kind of event that can count. The Manager's Pass/Fail
+    // decides: only a Fail counts against the driver; one still waiting on
+    // a call counts neither way. (Older 'void' = Pass, 'ok' = Fail.)
+    let eligible = !SAFETY_NOT_DRIVING.has(ev.type);
+    if (ev.type === 'speeding') eligible = ev.overMph != null && ev.overMph >= threshold && ev.motiveStatus !== 'invalid';
+    const outcome = !rv ? null : rv.outcome || (rv.status === 'void' ? 'pass' : rv.status === 'ok' ? 'fail' : null);
+    const counts = eligible && outcome === 'fail';
+    return Object.assign({}, ev, { date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, eligible, outcome, pending: eligible && !outcome, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
   }).filter(e => !startDate || e.date >= startDate).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 // Days each person drove (Pre-Trip or switch), for the score's denominator.
@@ -3545,11 +3549,15 @@ app.post('/api/admin/driving-safety/sync', requireAuth, async (req, res) => {
 app.post('/api/admin/driving-safety/:id/review', requireAuth, async (req, res) => {
   try {
     const { status, reassignTo, note } = req.body || {};
-    if (!['void', 'reassigned', 'clear', 'ok'].includes(status)) return res.status(400).json({ error: 'Unknown action.' });
+    if (!['pass', 'fail', 'reassigned', 'clear'].includes(status)) return res.status(400).json({ error: 'Unknown action.' });
     if (status === 'reassigned' && !String(reassignTo || '').trim()) return res.status(400).json({ error: 'Pick who was driving.' });
     const reviews = JSON.parse(await redis.get(SAFETY_REVIEWS_KEY) || '{}');
-    if (status === 'clear') delete reviews[req.params.id];
-    else reviews[req.params.id] = { status, reassignTo: status === 'reassigned' ? String(reassignTo).slice(0, 100) : null, note: String(note || '').slice(0, 300), by: req.userEmail || '', at: new Date().toISOString() };
+    const id = req.params.id, prev = reviews[id] || {};
+    const stamp = { by: req.userEmail || '', at: new Date().toISOString() };
+    if (status === 'clear') delete reviews[id];
+    // Moving an event keeps any Pass/Fail; Pass/Fail keeps any move.
+    else if (status === 'reassigned') reviews[id] = Object.assign({}, prev, { status: prev.outcome ? 'decided' : 'reassigned', reassignTo: String(reassignTo).slice(0, 100) }, prev.outcome ? {} : stamp);
+    else reviews[id] = Object.assign({}, prev, { status: 'decided', outcome: status, note: String(note || '').slice(0, 300) }, stamp);
     await redis.set(SAFETY_REVIEWS_KEY, JSON.stringify(reviews));
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Could not save.' }); }
@@ -3570,7 +3578,7 @@ async function crewDrivingView(name) {
     trucks.push({ truckId, name: t.nickname || pti.truckNickname || 'Truck', driver: cur.name, since: cur.at, how: cur.how, me: nameCoreKey(cur.name) === nameCoreKey(name) });
   });
   const cutoff = easternDateFromMs(Date.now() - 30 * 864e5);
-  const mine = ctx.events.filter(e => e.counts && e.driver && nameCoreKey(e.driver) === nameCoreKey(name) && e.date >= cutoff)
+  const mine = ctx.events.filter(e => e.eligible && e.outcome !== 'pass' && e.driver && nameCoreKey(e.driver) === nameCoreKey(name) && e.date >= cutoff)
     .map(e => ({ id: e.id, at: e.at, label: e.label, truckName: e.truckName, maxSpeedMph: e.maxSpeedMph, overMph: e.overMph, postedMph: e.postedMph, location: e.location }));
   return { trucks: trucks.sort((a, b) => a.name.localeCompare(b.name)), myEvents: mine };
 }
@@ -3850,11 +3858,15 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   });
 
   // ---- 8. Driving Safety -- share of the days a Captain drove with no
-  // counted Motive safety event while he had the wheel. ----
+  // Motive event the Manager marked Fail while he had the wheel. A day with
+  // an event still waiting on the Manager's call isn't counted yet. ----
   const drivingSafetyByCaptain = {};
   if (data.drivingDays) {
     const unsafe = {};
-    (data.safetyEvents || []).forEach(e => { if (e.counts && e.driver && e.date >= rangeStart && e.date < rangeEnd) (unsafe[nameDedupKey(e.driver)] = unsafe[nameDedupKey(e.driver)] || new Set()).add(e.date); });
+    const waiting = {};
+    (data.safetyEvents || []).forEach(e => { if (!e.driver || e.date < rangeStart || e.date >= rangeEnd) return;
+      const bucket = e.counts ? unsafe : e.pending ? waiting : null; if (!bucket) return;
+      (bucket[nameDedupKey(e.driver)] = bucket[nameDedupKey(e.driver)] || new Set()).add(e.date); });
     Object.keys(data.drivingDays).forEach(name => {
       const key = nameDedupKey(name);
       if (opsManagerKeys.has(key)) return;
@@ -3863,7 +3875,9 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
       if (!days.length) return;
       const captainName = canonicalNameByKey[key] || name;
       const e = drivingSafetyByCaptain[captainName] = drivingSafetyByCaptain[captainName] || { safe: 0, total: 0, days: new Set() };
-      days.forEach(d => { if (e.days.has(d)) return; e.days.add(d); e.total++; if (!(unsafe[key] && unsafe[key].has(d))) e.safe++; });
+      days.forEach(d => { if (e.days.has(d)) return; const bad = unsafe[key] && unsafe[key].has(d);
+        if (!bad && waiting[key] && waiting[key].has(d)) return;
+        e.days.add(d); e.total++; if (!bad) e.safe++; });
     });
   }
 
