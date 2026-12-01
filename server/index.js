@@ -3421,6 +3421,14 @@ async function syncMotiveSafetyEvents(days) {
           location: '', lat: e.start_lat || null, lon: e.start_lon || null, mediaUrl: null });
       });
     } catch (err) { errors.push(err.message); }
+    // Safety and speeding events often leave out the VIN, and Fleet usually
+    // matches trucks by VIN -- fill it in from Motive's vehicle list.
+    if (Object.values(store.events).some(e => e.vehicleId && !e.vin)) {
+      try {
+        const byId = await fetchMotiveOdometers();
+        Object.values(store.events).forEach(e => { if (e.vehicleId && !e.vin && byId[e.vehicleId] && byId[e.vehicleId].vin) e.vin = byId[e.vehicleId].vin; });
+      } catch (err) { console.error('Motive VIN fill failed:', err.message); }
+    }
     // Keep 120 days.
     const cutoff = new Date(Date.now() - 120 * 864e5).toISOString();
     Object.keys(store.events).forEach(id => { if (String(store.events[id].at) < cutoff) delete store.events[id]; });
