@@ -3492,6 +3492,7 @@ function attributeSafetyEvents(store, trucks, ptiRecords, switches, reviews, set
   const tl = driverTimeline(ptiRecords, switches);
   const minOver = Number((settings || {}).speedingMinOverMph);
   const threshold = isNaN(minOver) ? 10 : minOver;
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String((settings || {}).motiveStartDate || '')) ? settings.motiveStartDate : '';
   return Object.values((store || {}).events || {}).map(ev => {
     const t = truckForMotiveVehicle(trucks || [], ev);
     const date = easternDateFromMs(Date.parse(ev.at));
@@ -3508,7 +3509,7 @@ function attributeSafetyEvents(store, trucks, ptiRecords, switches, reviews, set
     if (ev.type === 'speeding') counts = ev.overMph != null && ev.overMph >= threshold && ev.motiveStatus !== 'invalid';
     if (rv && rv.status === 'void') counts = false;
     return Object.assign({}, ev, { date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
-  }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }).filter(e => !startDate || e.date >= startDate).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 // Days each person drove (Pre-Trip or switch), for the score's denominator.
 function drivingDaysByName(ptiRecords, switches) {
@@ -4544,6 +4545,9 @@ const DEFAULT_APP_SETTINGS = {
     // Text alerts for new Motive events: 'all' counted events, 'serious'
     // only (crash, collision warning, phone, no seat belt, ...), or 'off'.
     motiveAlerts: 'all',
+    // Motive events before this date are ignored everywhere (review list,
+    // scores, the portal, alerts) -- a clean start when the feed came on.
+    motiveStartDate: '2026-12-01',
     // The travel-line-item requirement (Underbilled Jobs, for Move/Move
     // Labor jobs) only applies to jobs on or after this date. Set to the
     // day after that check actually went live (2026-09-24), so Captains
