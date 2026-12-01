@@ -7529,7 +7529,9 @@ app.post('/api/admin/bios/request', requireAuth, requireAdmin, async (req, res) 
           photoRedo: { reason, at: new Date().toISOString(), by: req.userEmail || '' } });
         n++; return;
       }
-      if (again && bios[k]) bios[k].status = 'none';
+      // "Ask again": a fresh bio & photo, any number of times. Their last
+      // answers come back pre-filled so they can edit instead of retyping.
+      if (again && bios[k]) { bios[k].status = 'none'; delete bios[k].photoRedo; bios[k].askAgain = true; }
       if (bioRequest(bios, name, req.userEmail, false)) n++;
     });
     await saveBios(bios); res.json({ ok: true, requested: n });
@@ -7557,7 +7559,8 @@ app.get('/api/crew/bio', async (req, res) => {
     if (!me) return res.status(401).json({ error: 'Session expired \u2014 please log in again.' });
     const b = (await loadBios())[bioKey(me)];
     res.json({ pending: !!(b && b.status === 'requested'), status: b ? b.status : 'none', questions: BIO_QUESTIONS, answers: b ? (b.answers || []) : [],
-      photoRedo: b && b.status === 'requested' && b.photoRedo ? { reason: b.photoRedo.reason || '' } : null });
+      photoRedo: b && b.status === 'requested' && b.photoRedo ? { reason: b.photoRedo.reason || '' } : null,
+      askAgain: !!(b && b.status === 'requested' && b.askAgain) });
   } catch (err) { res.status(500).json({ error: 'Could not load.' }); }
 });
 app.post('/api/crew/bio', async (req, res) => {
@@ -7571,7 +7574,7 @@ app.post('/api/crew/bio', async (req, res) => {
       if (!ans.some(Boolean)) return res.status(400).json({ error: 'Answer at least one question first.' });
       const bios0 = await loadBios(), k0 = bioKey(me);
       const b0 = bios0[k0] || (bios0[k0] = { key: k0, name: me, status: 'requested', requestedAt: new Date().toISOString(), requestedBy: 'self' });
-      b0.answers = ans; b0.answersSavedAt = new Date().toISOString();
+      b0.answers = ans; b0.answersSavedAt = new Date().toISOString(); delete b0.askAgain;
       await saveBios(bios0);
       return res.json({ ok: true, saved: true });
     }
@@ -7585,6 +7588,7 @@ app.post('/api/crew/bio', async (req, res) => {
     // A photo-only redo keeps the bio as it was (including any office edits).
     const keepBio = !!(b.photoRedo && b.bio);
     if (b.photoRedo) { b.photoRedoneAt = new Date().toISOString(); b.lastPhotoRedo = b.photoRedo; delete b.photoRedo; }
+    delete b.askAgain;
     Object.assign(b, { name: b.name || me, answers: ans, bio: keepBio ? b.bio : await writeBio(first, ans), status: 'submitted', submittedAt: new Date().toISOString(), bgReplaced: bgReplaced !== false, hasPhoto: true,
       photoFlags: (Array.isArray(photoFlags) ? photoFlags : []).map(String).filter(k => BIO_PHOTO_ISSUES[k] || /^(dark|small|blurry|noface)$/.test(k)).slice(0, 8) });
     await saveBios(bios);
