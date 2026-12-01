@@ -9210,7 +9210,7 @@ window.openEmailDraft = function(o){
 
     <div class="panel" id="mgrreview_panel_drivingsafety" style="display:none;">
       <h3>Motive Events</h3>
-      <p class="form-note" style="margin-top:0;">Safety events from Motive (hard braking, speeding, phone use and the rest), put on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. Void an event that wasn&rsquo;t the driver&rsquo;s fault, or move it to the person who was really driving. Counted events feed the Driving Safety part of the Captain score. New ones are flagged until someone marks them Reviewed.</p>
+      <p class="form-note" style="margin-top:0;">Safety events from Motive (hard braking, speeding, phone use and the rest), put on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. Mark each event Pass (not the driver&rsquo;s fault) or Fail (his fault), or move it to the person who was really driving. Only a Fail counts against the Driving Safety part of the Captain score; an event still waiting on your call doesn&rsquo;t count either way.</p>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 10px;">
         <button type="button" id="ds_syncBtn" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; font-family:inherit; font-size:13px;">Check Motive Now</button>
         <span class="form-note" id="ds_syncNote" style="margin:0;"></span>
@@ -31302,7 +31302,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     { weightKey: 'movePhoto', label: 'Move Job Photo Upload', description: 'Each Captain assigned a Move job must upload at least one photo of pre-existing damage for that job.' },
     { weightKey: 'underbilled', label: 'Underbilled Jobs', description: 'Percentage of a Captain\u2019s applicable jobs -- materials checked out, a Junk Removal job once invoiced, or a Move/Move Labor job on or after the travel line check start date once its invoice is on file -- that are NOT Manager-confirmed bad. A job the AI never flagged counts as good automatically; one still awaiting the Manager\u2019s Pass/Fail call on the Manager Review tile isn\u2019t counted yet either way.' },
     { weightKey: 'truckConditions', label: 'Truck Conditions', description: 'Percentage of a Captain\u2019s End of Day Inspections that are NOT Manager-confirmed bad, attributed to whichever Captain drove that truck that day. An inspection the AI never flagged counts as good automatically; one still awaiting the Manager\u2019s Pass/Fail call on the Manager Review tile isn\u2019t counted yet either way.' },
-    { weightKey: 'drivingSafety', label: 'Driving Safety', description: 'Share of the days a Captain drove with no Motive safety event while he had the wheel (hard braking, hard acceleration, hard cornering, crash, speeding past the set limit, and the dashcam events like phone use, no seat belt and tailgating). Whoever did the truck\u2019s Pre-Trip has the wheel until someone taps \u201cI\u2019m driving\u201d in the HUNK Portal. Events voided in Manager Review don\u2019t count. A day isn\u2019t counted until the next day.' },
+    { weightKey: 'drivingSafety', label: 'Driving Safety', description: 'Share of the days a Captain drove with no Motive safety event while he had the wheel (hard braking, hard acceleration, hard cornering, crash, speeding past the set limit, and the dashcam events like phone use, no seat belt and tailgating). Whoever did the truck\u2019s Pre-Trip has the wheel until someone taps \u201cI\u2019m driving\u201d in the HUNK Portal. Only events marked Fail in Manager Review count; a day with an event still waiting on the Manager\u2019s Pass/Fail call isn\u2019t counted yet either way. A day isn\u2019t counted until the next day.' },
     { weightKey: 'captainReviews', label: 'Captain Reviews', description: 'Share of \u201cYes\u201d answers across every Captain Review wingmen submitted about this Captain from the Wingman Portal this month. A Captain with no reviews yet isn\u2019t scored on this category.' },
   ];
   window.CAPTAIN_METRIC_CATEGORIES = CAPTAIN_METRIC_CATEGORIES; // this file has multiple separate <script> blocks, each with its own const scope -- window is the only thing shared across all of them, and renderCmWeightRows (Settings) lives in an earlier one
@@ -37146,8 +37146,8 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     if(d.lastError) warn.push(`<strong>Motive said:</strong> ${dsEsc(d.lastError)}${/40[13]/.test(d.lastError) ? '<br>The Motive API key may not have permission to read safety events. In Motive, open the API key\u2019s settings and allow safety / driver performance events.' : ''}`);
     if((d.unlinkedVehicles || []).length) warn.push(`Motive vehicle${d.unlinkedVehicles.length === 1 ? '' : 's'} not matched to a truck: ${d.unlinkedVehicles.map(dsEsc).join(', ')}. Link ${d.unlinkedVehicles.length === 1 ? 'it' : 'them'} in Fleet Maintenance (Current Mileage \u2192 Link Motive).`);
     document.getElementById('ds_warn').innerHTML = warn.map(w => `<div style="background:#FFF8E1; border:1px solid #f0d78c; border-radius:8px; padding:8px 12px; font-size:13px; margin-bottom:8px;">${w}</div>`).join('');
-    const evs = (d.events || []).filter(e => showAll || e.counts || (e.review && e.review.status === 'void'));
-    const pending = (d.events || []).filter(e => e.counts && !e.review).length;
+    const evs = (d.events || []).filter(e => showAll || e.eligible);
+    const pending = (d.events || []).filter(e => e.pending).length;
     document.getElementById('mgrreview_drivingSafetyTabCount').textContent = pending ? `(${pending})` : '';
     window.motiveEventsPendingCount = pending; if(window.updateManagerReviewTileBadge) window.updateManagerReviewTileBadge();
     const am = document.getElementById('ds_alertMode'); if(document.activeElement !== am) am.value = d.motiveAlerts || 'all';
@@ -37157,26 +37157,26 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     list.innerHTML = evs.map(e => {
       const t = new Date(e.at);
       const detail = e.type === 'speeding' ? `${e.maxSpeedMph != null ? e.maxSpeedMph + ' mph' : ''}${e.postedMph != null ? ' in a ' + e.postedMph : ''}${e.overMph != null ? ` (${e.overMph} over)` : ''}${e.durationSec ? ` for ${Math.round(e.durationSec)}s` : ''}` : (e.maxSpeedMph != null ? `at ${e.maxSpeedMph} mph` : '');
-      const voided = e.review && e.review.status === 'void';
-      const badge = voided ? '<span style="background:#eee; color:#666; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">Voided</span>'
-        : !e.counts ? '<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11.5px;">Doesn\u2019t count</span>'
-        : !e.driver ? '<span style="background:#fdecea; color:#b3261e; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">No driver found</span>'
-        : e.review && e.review.status === 'ok' ? '<span style="background:#EAF6EE; color:var(--brand-green-dark); padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">Reviewed \u2014 counts</span>'
-        : e.review ? '<span style="background:#FFF3E0; color:#a35a00; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">Counts</span>'
-        : '<span style="background:#b3261e; color:#fff; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:800;">New</span>';
-      return `<div class="ds-row" data-id="${dsEsc(e.id)}" style="border-top:1px solid var(--line); padding:10px 0; display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; ${voided ? 'opacity:.6;' : ''}">
+      const voided = e.outcome === 'pass';
+      const pill = (bg, fg, txt) => `<span style="background:${bg}; color:${fg}; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;">${txt}</span>`;
+      const badge = !e.eligible ? '<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11.5px;">Doesn\u2019t count</span>'
+        : e.outcome === 'pass' ? pill('#E6F4EA', '#00612C', 'Pass')
+        : e.outcome === 'fail' ? pill('#FCDCD6', '#B3261E', 'Fail')
+        : (!e.driver ? '<span style="background:#fdecea; color:#b3261e; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">No driver found</span> ' : '') + '<span style="background:#b3261e; color:#fff; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:800;">New</span>';
+      const decided = e.review && e.outcome ? `<div style="font-size:12px; color:var(--muted); margin-top:2px;">Reviewed ${e.review.at ? new Date(e.review.at).toLocaleDateString() : ''}${e.review.by ? ' by ' + dsEsc(e.review.by) : ''}</div>` : '';
+      return `<div class="ds-row" data-id="${dsEsc(e.id)}" data-driver="${dsEsc(e.driver || '')}" style="border-top:1px solid var(--line); padding:10px 0; display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; ${voided ? 'opacity:.6;' : ''}">
         <div style="min-width:240px; flex:1;">
           <div><strong>${dsEsc(e.label)}</strong> ${detail ? `<span style="color:var(--muted); font-size:13px;">${dsEsc(detail)}</span>` : ''} ${badge}</div>
           <div style="font-size:13px; margin-top:2px;">${t.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} ${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} \u00b7 ${dsEsc(e.truckName || 'Unknown truck')}${e.location ? ' \u00b7 ' + dsEsc(e.location) : ''}</div>
           <div style="font-size:13px; margin-top:2px;">Driver: ${e.driver ? `<strong>${dsEsc(e.driver)}</strong> <span style="color:var(--muted);">(${dsEsc(dsHow(e))})</span>` : '<span style="color:#b3261e;">no Pre-Trip for this truck that day</span>'}</div>
-          ${e.review && e.review.note ? `<div style="font-size:12px; color:var(--muted); margin-top:2px;">Note: ${dsEsc(e.review.note)}</div>` : ''}
+          ${decided}${e.review && e.review.note ? `<div style="font-size:12px; color:${e.outcome === 'fail' ? '#8a1f17' : 'var(--muted)'}; margin-top:2px;">${e.outcome === 'fail' ? 'Reason' : 'Note'}: ${dsEsc(e.review.note)}</div>` : ''}
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           ${e.mediaUrl ? `<a href="${dsEsc(e.mediaUrl)}" target="_blank" rel="noopener" style="font-size:12.5px; font-weight:700;">Video \u2197</a>` : ''}
-          ${!e.review && e.counts ? `<button type="button" class="ds-act" data-act="ok" style="background:var(--brand-green); color:#fff; border:none; border-radius:6px; padding:5px 10px; font-size:12.5px; font-weight:700; cursor:pointer;">\u2713 Reviewed</button>` : ''}
-          ${e.review ? `<button type="button" class="ds-act" data-act="clear" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Undo</button>` : `
-          <select class="ds-who" style="padding:4px 6px; font-size:12.5px; max-width:170px;"><option value="">Move to\u2026</option>${opts}</select>
-          <button type="button" class="ds-act" data-act="void" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Void</button>`}
+          ${e.eligible && !e.outcome ? `<select class="ds-who" style="padding:4px 6px; font-size:12.5px; max-width:170px;"><option value="">Move to\u2026</option>${opts}</select>
+          <button type="button" class="ds-act" data-act="pass" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #00612C; background:#fff; color:#00612C; cursor:pointer;">Pass</button>
+          <button type="button" class="ds-act" data-act="fail" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #B3261E; background:#fff; color:#B3261E; cursor:pointer;">Fail</button>` : ''}
+          ${e.review ? `<button type="button" class="ds-act" data-act="clear" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Undo</button>` : ''}
         </div></div>`;
     }).join('');
     list.querySelectorAll('.ds-row').forEach(row => {
@@ -37186,8 +37186,8 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         loadDrivingSafety();
       };
       row.querySelectorAll('.ds-act').forEach(b => b.onclick = () => {
-        if(b.dataset.act === 'void'){ const note = prompt('Void this event? It won\u2019t count against anyone. Reason (optional):', ''); if(note === null) return; send({ status: 'void', note }); }
-        else if(b.dataset.act === 'ok') send({ status: 'ok' });
+        if(b.dataset.act === 'pass'){ const note = prompt('Pass: not the driver\u2019s fault, so it won\u2019t count against him. Note (optional):', ''); if(note === null) return; send({ status: 'pass', note }); }
+        else if(b.dataset.act === 'fail'){ const note = prompt('Fail: this counts against ' + (row.dataset.driver || 'the driver') + '\u2019s Driving Safety score. Reason (optional):', ''); if(note === null) return; send({ status: 'fail', note }); }
         else send({ status: 'clear' });
       });
       const sel = row.querySelector('.ds-who');
