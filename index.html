@@ -3597,13 +3597,14 @@ window.openEmailDraft = function(o){
     if(!driverToken) return;
     let d;
     try{ const r = await fetch(API_BASE_AUTH + '/api/crew/bio', { headers: { 'Authorization': 'Bearer ' + driverToken } }); if(!r.ok) return; d = await r.json(); }catch(err){ return; }
-    const answersDone = (d.answers || []).filter(a => String(a || '').trim().length >= 3).length === 3;
+    // "Ask again" from the office: last answers are pre-filled, but they start at the questions.
+    const answersDone = !d.askAgain && (d.answers || []).filter(a => String(a || '').trim().length >= 3).length === 3;
     const redo = d.photoRedo, redoNote = redo && redo.reason ? `<div style="font-size:14px; margin-top:8px; background:#fff8ec; border-radius:8px; padding:7px 10px;"><strong>From the office:</strong> ${driverEsc(redo.reason)}</div>` : '';
     const card = d.pending ? `<div style="background:#fff; border:2px solid #f0a35b; border-radius:12px; padding:14px 16px; margin-bottom:16px;">
         <div style="font-size:12px; font-weight:800; letter-spacing:.05em; color:#b4610f;">\ud83d\udcf8 ACTION NEEDED</div>
-        <div style="font-size:16px; font-weight:800; margin-top:3px;">${redo ? 'New Photo Needed' : 'Your Bio &amp; Photo'}</div>
-        ${redo ? `<div style="font-size:13.5px; margin-top:3px;">Your answers are all set \u2014 we just need a new photo.</div>${redoNote}` : answersDone ? `<div style="font-size:13.5px; margin-top:3px;"><span style="color:#00612C; font-weight:700;">\u2713 Questions done</span> \u2014 just your photo left.</div>` : `<div style="font-size:13.5px; color:var(--muted); margin-top:3px;">Answer 3 quick questions and add a photo for your profile. About 5 minutes.</div>`}
-        <button type="button" class="bioStartBtn" style="width:100%; margin-top:10px; padding:13px; font-size:16px; font-weight:800; background:var(--brand-green); color:#fff; border:none; border-radius:10px;">${answersDone ? '\ud83d\udcf7 Add my photo' : (d.answers || []).some(Boolean) ? 'Continue' : 'Start'}</button></div>` : '';
+        <div style="font-size:16px; font-weight:800; margin-top:3px;">${redo ? 'New Photo Needed' : d.askAgain ? 'Update Your Bio &amp; Photo' : 'Your Bio &amp; Photo'}</div>
+        ${redo ? `<div style="font-size:13.5px; margin-top:3px;">Your answers are all set \u2014 we just need a new photo.</div>${redoNote}` : d.askAgain ? `<div style="font-size:13.5px; color:var(--muted); margin-top:3px;">The office asked for a fresh bio and photo. Your last answers are filled in \u2014 update them and take a new photo.</div>` : answersDone ? `<div style="font-size:13.5px; margin-top:3px;"><span style="color:#00612C; font-weight:700;">\u2713 Questions done</span> \u2014 just your photo left.</div>` : `<div style="font-size:13.5px; color:var(--muted); margin-top:3px;">Answer 3 quick questions and add a photo for your profile. About 5 minutes.</div>`}
+        <button type="button" class="bioStartBtn" style="width:100%; margin-top:10px; padding:13px; font-size:16px; font-weight:800; background:var(--brand-green); color:#fff; border:none; border-radius:10px;">${answersDone ? '\ud83d\udcf7 Add my photo' : d.askAgain ? 'Start' : (d.answers || []).some(Boolean) ? 'Continue' : 'Start'}</button></div>` : '';
     document.querySelectorAll('.crewBioTask').forEach(box => { box.innerHTML = card; box.querySelectorAll('.bioStartBtn').forEach(b => b.onclick = () => openBioFlow(d)); });
     // Once a day until it's done: a full-screen reminder.
     const nagKey = 'bio_nag_' + (localStorage.getItem('henson_driver_name') || ''), today = new Date().toLocaleDateString('en-CA');
@@ -3612,7 +3613,7 @@ window.openEmailDraft = function(o){
       ov.style.cssText = 'position:fixed; inset:0; z-index:199990; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:18px;';
       ov.innerHTML = `<div style="background:#fff; border-radius:16px; max-width:400px; width:100%; padding:22px 20px; text-align:center;">
         <div style="font-size:44px;">\ud83d\udcf8</div>
-        <div style="font-size:20px; font-weight:800; margin-top:6px;">${redo ? 'We need a new photo' : answersDone ? 'We still need your photo' : 'We need your bio &amp; photo'}</div>
+        <div style="font-size:20px; font-weight:800; margin-top:6px;">${redo ? 'We need a new photo' : d.askAgain ? 'Time to update your bio &amp; photo' : answersDone ? 'We still need your photo' : 'We need your bio &amp; photo'}</div>
         ${redo && redo.reason ? `<div style="font-size:14.5px; margin:8px 0 0; background:#fff8ec; border-radius:8px; padding:8px 10px; text-align:left;"><strong>From the office:</strong> ${driverEsc(redo.reason)}</div>` : ''}
         <div style="font-size:14.5px; color:var(--muted); margin:8px 0 16px;">${answersDone ? 'Your answers are saved \u2014 just add one photo to finish.' : 'It\u2019s for your College Hunks profile. Three quick questions and one photo \u2014 about 5 minutes.'}</div>
         <button type="button" id="bioNagGo" style="width:100%; padding:14px; font-size:17px; font-weight:800; background:var(--brand-green); color:#fff; border:none; border-radius:10px;">Do it now</button>
@@ -3773,7 +3774,7 @@ window.openEmailDraft = function(o){
       }catch(err){ if(b){ b.disabled = false; b.textContent = bLabel; } alert(err.message); }
     }
     document.body.appendChild(ov);
-    if(answers.filter(a => String(a || '').trim().length >= 3).length === 3) stepPhoto(); else stepQuestions();
+    if(!d.askAgain && answers.filter(a => String(a || '').trim().length >= 3).length === 3) stepPhoto(); else stepQuestions();
   }
   // ---- Links the office sent this employee (e.g. an Amazon background check) ----
   async function loadCrewLinks(){
@@ -12119,16 +12120,18 @@ window.openEmailDraft = function(o){
     if(!b || b.status === 'none') return btn('Request', 'bio-req');
     if(b.status === 'requested') return `<span style="color:#9a6b16; font-weight:700;">Requested</span><div style="font-size:11.5px; color:var(--muted);">${esc(new Date(b.requestedAt).toLocaleDateString())}${b.auto ? ' \u00b7 auto' : ''}${b.photoRedo ? ' \u00b7 <span style="color:#b4610f; font-weight:700;">new photo</span>' : b.answersSavedAt ? ' \u00b7 <span style="color:#00612C; font-weight:700;">questions done</span>' : ''}</div>`;
     if(b.status === 'submitted') return btn('\ud83d\udcf8 Review', 'bio-view', 'border-color:#f0a35b; color:#b4610f; font-weight:800;');
-    return `<span style="color:#00612C; font-weight:700;">\u2713 Approved</span> ${btn('View', 'bio-view')}`;
+    return `<span style="color:#00612C; font-weight:700;">\u2713 Approved</span> ${btn('View', 'bio-view')} ${btn('\u21bb Ask again', 'bio-again')}`;
   };
+  const bioAskAgainConfirm = name => confirm(`Send ${name} a new bio & photo request?\n\nIt goes to their HUNK Portal with their last answers filled in, so they can update them and take a new photo. Their current bio and photo stay on file until they send the new one.`);
   async function bioRequest(names, again){
     const r = await fetch(`${API_BASE}/api/admin/bios/request`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ names, again: !!again }) });
     const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || 'Could not save.');
     await window.loadRosterBios(); renderEmployeeRosterView(); return d.requested || 0;
   }
   document.getElementById('rosterListRows').addEventListener('click', async e => {
-    const req = e.target.closest('.bio-req'), view = e.target.closest('.bio-view');
+    const req = e.target.closest('.bio-req'), view = e.target.closest('.bio-view'), again = e.target.closest('.bio-again');
     if(req){ req.disabled = true; try{ await bioRequest([req.dataset.name]); }catch(err){ alert(err.message); req.disabled = false; } }
+    if(again){ if(!bioAskAgainConfirm(again.dataset.name)) return; again.disabled = true; try{ await bioRequest([again.dataset.name], true); }catch(err){ alert(err.message); again.disabled = false; } }
     if(view) openBioReview(view.dataset.name);
   });
   document.getElementById('bioRequestAllBtn').addEventListener('click', async () => {
@@ -12160,6 +12163,7 @@ window.openEmailDraft = function(o){
             <button type="button" class="btn-primary" id="brApprove">${b.status === 'approved' ? 'Save' : 'Approve'}</button>
             <button type="button" id="brCopy" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:7px 12px; cursor:pointer;">Copy bio</button>
             <button type="button" id="brAgain" style="background:#fff; border:1px solid #f0a35b; color:#b4610f; border-radius:6px; padding:7px 12px; cursor:pointer; font-weight:700;">\ud83d\udcf7 Ask for a new photo</button>
+            <button type="button" id="brAgainAll" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:7px 12px; cursor:pointer;">\u21bb Ask for a new bio &amp; photo</button>
             <span class="status-msg" id="brStatus"></span></div>
           <div id="brRedoBox" style="display:none; margin-top:10px; padding:10px 12px; border:1px solid #f0c48a; background:#fff8ef; border-radius:8px;">
             <label style="display:block; font-size:13px; font-weight:700; margin:0 0 4px; text-transform:none; letter-spacing:normal;">Why does it need retaken? <span style="font-weight:400; color:var(--muted);">(they\u2019ll see this)</span></label>
@@ -12195,6 +12199,7 @@ window.openEmailDraft = function(o){
     };
     $('brAgain').onclick = () => { $('brRedoBox').style.display = 'block'; $('brRedoReason').focus(); };
     $('brRedoCancel').onclick = () => { $('brRedoBox').style.display = 'none'; };
+    $('brAgainAll').onclick = async () => { if(!bioAskAgainConfirm(name)) return; try{ await bioRequest([name], true); close(); }catch(err){ alert(err.message); } };
     $('brRedoSend').onclick = async () => {
       const reason = $('brRedoReason').value.trim();
       if(!reason){ $('brRedoReason').focus(); $('brRedoReason').style.borderColor = '#b3261e'; return; }
