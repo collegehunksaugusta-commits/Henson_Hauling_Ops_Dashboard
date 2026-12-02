@@ -3198,8 +3198,24 @@ window.openEmailDraft = function(o){
       const ok = new Set(); (csData.products || []).forEach(p => p.variants.forEach(v => ok.add(String(v.id))));
       csCart = csCart.filter(i => ok.has(String(i.variantId))); csSaveCart();
       csRender();
+      csLoadPrices();
     }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
   }
+  // Prices for the product list (cached on the server for a day).
+  async function csLoadPrices(){
+    try{
+      const r = await fetch(expBase() + '/store/prices', { headers: { 'Authorization': 'Bearer ' + driverToken } });
+      if(!r.ok) return;
+      Object.assign(csPrices, (await r.json()).prices || {});
+      if(csPage === 'shop' && document.getElementById('driverStoreView').style.display === 'block') csRender();
+    }catch(e){}
+  }
+  const csFromPrice = p => {
+    const ps = p.variants.map(v => csPrices[v.id]).filter(x => x != null);
+    if(!ps.length) return '<span style="color:var(--muted); font-weight:600;">Getting price\u2026</span>';
+    const lo = Math.min(...ps), hi = Math.max(...ps);
+    return (hi - lo > 0.009 ? 'from ' : '') + csMoney(lo);
+  };
   function csStatusPill(o){
     const p = (bg, fg, t) => `<span style="background:${bg}; color:${fg}; padding:2px 8px; border-radius:10px; font-size:11.5px; font-weight:700; white-space:nowrap;">${t}</span>`;
     if(o.toCompany && o.pickedUpAt) return p('#EAF6EE', 'var(--brand-green-dark)', 'Picked up');
@@ -3251,9 +3267,10 @@ window.openEmailDraft = function(o){
       <button type="button" class="cs-prod" data-id="${p.id}" style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px; text-align:left; cursor:pointer; font-family:inherit;">
         <div style="aspect-ratio:1/1; background:#f4f1ea; border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center;">${p.thumb ? `<img src="${driverEsc(p.thumb)}" alt="" loading="lazy" style="width:100%; height:100%; object-fit:contain;">` : '👕'}</div>
         <div style="font-weight:700; font-size:14px; margin-top:6px; line-height:1.25;">${driverEsc(p.name)}</div>
+        <div style="font-size:15px; font-weight:800; color:var(--brand-green-dark); margin-top:2px;">${csFromPrice(p)}</div>
         <div style="font-size:12px; color:var(--muted);">${new Set(p.variants.map(v => v.color).filter(Boolean)).size > 1 ? new Set(p.variants.map(v => v.color).filter(Boolean)).size + ' colors · ' : ''}${p.variants.length} option${p.variants.length === 1 ? '' : 's'}</div>
       </button>`).join('')}</div>` : '<p class="form-note">Nothing in the store yet.</p>')
-      + `<p style="font-size:12px; color:var(--muted); margin:10px 0 0;">You pay what it costs the company \u2014 the item, shipping and tax, no markup.</p>`;
+      + `<p style="font-size:12px; color:var(--muted); margin:10px 0 0;">Prices are what each item costs the company, no markup. Shipping and tax are added at checkout.</p>`;
     body.querySelectorAll('.cs-prod').forEach(b => b.onclick = () => { csProduct = products.find(p => String(p.id) === b.dataset.id); csPage = 'product'; csRender(); window.scrollTo(0, 0); });
     csWireCancel(body);
   }

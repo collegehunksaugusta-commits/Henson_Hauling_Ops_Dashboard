@@ -2618,6 +2618,14 @@ const storeOrderPublic = o => ({ id: o.id, createdAt: o.createdAt, items: o.item
         orders: mine.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30).map(storeOrderPublic) });
     } catch (err) { console.error('Store load failed:', err.message); res.status(500).json({ error: 'Could not load the store.' }); }
   });
+  // Every item's price at once, for the "from $X" on the product list.
+  app.get(base + '/store/prices', auth, async (req, res) => {
+    try {
+      const prices = {};
+      for (const p of await storeCatalog()) Object.assign(prices, await storeItemCosts(p));
+      res.json({ prices });
+    } catch (err) { res.status(500).json({ error: 'Could not price the store.' }); }
+  });
   app.get(base + '/store/prices/:productId', auth, async (req, res) => {
     try {
       const p = (await storeCatalog()).find(x => String(x.id) === String(req.params.productId));
