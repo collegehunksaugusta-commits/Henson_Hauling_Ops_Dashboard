@@ -3270,7 +3270,7 @@ window.openEmailDraft = function(o){
         <div style="font-size:15px; font-weight:800; color:var(--brand-green-dark); margin-top:2px;">${csFromPrice(p)}</div>
         <div style="font-size:12px; color:var(--muted);">${new Set(p.variants.map(v => v.color).filter(Boolean)).size > 1 ? new Set(p.variants.map(v => v.color).filter(Boolean)).size + ' colors · ' : ''}${p.variants.length} option${p.variants.length === 1 ? '' : 's'}</div>
       </button>`).join('')}</div>` : '<p class="form-note">Nothing in the store yet.</p>')
-      + `<p style="font-size:12px; color:var(--muted); margin:10px 0 0;">Prices are what each item costs the company, no markup. Shipping and tax are added at checkout.</p>`;
+      + `<p style="font-size:12px; color:var(--muted); margin:10px 0 0;">Shipping and tax are added at checkout.</p>`;
     body.querySelectorAll('.cs-prod').forEach(b => b.onclick = () => { csProduct = products.find(p => String(p.id) === b.dataset.id); csPage = 'product'; csRender(); window.scrollTo(0, 0); });
     csWireCancel(body);
   }
