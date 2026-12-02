@@ -3260,15 +3260,18 @@ window.openEmailDraft = function(o){
   }
   async function csRenderProduct(body){
     const p = csProduct, colors = [...new Set(p.variants.map(v => v.color).filter(Boolean))];
-    let color = colors[0] || '', variant = null;
+    let color = colors[0] || '', variant = null, shot = 0;
     const sizesFor = c => p.variants.filter(v => !colors.length || v.color === c);
     const draw = () => {
       const opts = sizesFor(color);
       if(!variant || !opts.includes(variant)) variant = opts[0];
       const price = csPrices[variant.id];
+      const pics = (variant.images && variant.images.length ? variant.images : [variant.image || p.thumb]).filter(Boolean);
+      if(shot >= pics.length) shot = 0;
       body.innerHTML = `<button type="button" id="csToShop" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:0 0 8px;">&larr; All items</button>
         <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px;">
-          <div style="background:#f4f1ea; border-radius:8px; overflow:hidden; display:flex; justify-content:center;">${variant.image || p.thumb ? `<img src="${driverEsc(variant.image || p.thumb)}" alt="" style="width:100%; max-height:360px; object-fit:contain;">` : ''}</div>
+          <div style="background:#f4f1ea; border-radius:8px; overflow:hidden; display:flex; justify-content:center;">${pics.length ? `<img id="csMainPic" src="${driverEsc(pics[shot])}" alt="" style="width:100%; max-height:360px; object-fit:contain;">` : ''}</div>
+          ${pics.length > 1 ? `<div style="display:flex; gap:6px; margin-top:8px; overflow-x:auto;">${pics.map((u, k) => `<button type="button" class="cs-shot" data-k="${k}" style="flex:0 0 auto; padding:0; border:2px solid ${k === shot ? 'var(--brand-green)' : 'var(--line)'}; border-radius:8px; background:#f4f1ea; cursor:pointer;"><img src="${driverEsc(u)}" alt="" loading="lazy" style="width:58px; height:58px; object-fit:contain; display:block;"></button>`).join('')}</div>` : ''}
           <div style="font-size:18px; font-weight:800; margin-top:10px;">${driverEsc(p.name)}</div>
           <div style="font-size:22px; font-weight:800; color:var(--brand-green-dark); margin-top:2px;">${price != null ? csMoney(price) : '<span style="font-size:14px; color:var(--muted); font-weight:600;">Getting the price…</span>'}</div>
           <div style="font-size:12px; color:var(--muted);">plus shipping and tax, shown before you order</div>
@@ -3279,6 +3282,7 @@ window.openEmailDraft = function(o){
           <p class="status-msg" id="csAddMsg" style="margin:8px 0 0;"></p>
         </div>`;
       body.querySelector('#csToShop').onclick = () => { csPage = 'shop'; csRender(); };
+      body.querySelectorAll('.cs-shot').forEach(b => b.onclick = () => { shot = Number(b.dataset.k); draw(); });
       const cSel = body.querySelector('#csColor'); if(cSel) cSel.onchange = () => { color = cSel.value; variant = null; draw(); };
       const sSel = body.querySelector('#csSize'); if(sSel) sSel.onchange = () => { variant = p.variants.find(v => String(v.id) === sSel.value); draw(); };
       body.querySelector('#csAdd').onclick = () => {
@@ -3301,6 +3305,8 @@ window.openEmailDraft = function(o){
   function csRenderCart(body){
     const a = (csData && csData.address) || {}, payrollMax = Number(csData && csData.payrollMax) || 0;
     const shipMode = (csData && csData.shipMode) || 'home', toShop = pay => pay === 'payroll' || shipMode === 'all';
+    // Pay first: where it goes depends on it. With only card available, it's picked for them.
+    const payrollOk = payrollMax > 0 && !!csData.payrollReady;
     const inp = (id, label, val, ph, extra) => `<label style="display:block; font-size:13px; margin-top:8px; ${extra || ''}">${label}<input id="${id}" value="${driverEsc(val || '')}" placeholder="${ph || ''}" style="display:block; width:100%; margin-top:3px; padding:10px; font-size:16px; box-sizing:border-box;"></label>`;
     body.innerHTML = `<button type="button" id="csToShop" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:0 0 8px;">&larr; Keep shopping</button>
       <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px;">
@@ -3311,12 +3317,12 @@ window.openEmailDraft = function(o){
           <input type="number" class="cs-q" data-k="${k}" min="0" max="20" value="${i.qty}" style="width:58px; padding:6px; font-size:15px;">
         </div>`).join('') : '<p class="form-note">Your cart is empty.</p>'}
       </div>
-      ${csCart.length ? `<div id="csShipBox" style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;"></div>
-      <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;">
+      ${csCart.length ? `<div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;">
         <div style="font-weight:800; font-size:16px;">How do you want to pay?</div>
-        <label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="card" checked style="margin-top:3px;"> <span><strong>Card</strong><br><span style="font-size:12.5px; color:var(--muted);">You get a secure Square link to pay now.</span></span></label>
-        ${payrollMax > 0 && csData.payrollReady ? `<label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="payroll" style="margin-top:3px;"> <span><strong>Take it out of my paycheck</strong><br><span style="font-size:12.5px; color:var(--muted);">Orders up to ${csMoney(payrollMax)}. Comes out of your next paycheck. Pickup your items at the shop.</span></span></label>` : ''}
+        <label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="card"${payrollOk ? '' : ' checked'} style="margin-top:3px;"> <span><strong>Card</strong><br><span style="font-size:12.5px; color:var(--muted);">You get a secure Square link to pay now.</span></span></label>
+        ${payrollOk ? `<label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="payroll" style="margin-top:3px;"> <span><strong>Take it out of my paycheck</strong><br><span style="font-size:12.5px; color:var(--muted);">Orders up to ${csMoney(payrollMax)}. Comes out of your next paycheck. Pickup your items at the shop.</span></span></label>` : ''}
       </div>
+      <div id="csShipBox" style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;"></div>
       <div id="csQuoteBox" style="background:#fff; border:2px solid var(--brand-green); border-radius:12px; padding:12px; margin-top:12px; display:none;"></div>
       <p class="status-msg" id="csCartMsg" style="margin:8px 0 0;"></p>
       ${csBtn('csGetQuote', 'See my total', true)}` : ''}`;
@@ -3327,13 +3333,15 @@ window.openEmailDraft = function(o){
       csSaveCart(); csQuote = null; csRenderCart(body);
     });
     if(!csCart.length) return;
-    const curPay = () => (body.querySelector('input[name="csPay"]:checked') || {}).value || 'card';
+    const curPay = () => (body.querySelector('input[name="csPay"]:checked') || {}).value || '';
     // Home address, or -- when the Owner ships these orders to the shop -- where it's going.
     let typedAddr = null;
     const drawShip = () => {
       const box = body.querySelector('#csShipBox');
       if(box.querySelector('#csA1')) typedAddr = readAddr();
       const v = typedAddr || a;
+      box.style.display = curPay() ? '' : 'none'; go.style.display = curPay() ? '' : 'none';
+      if(!curPay()){ box.innerHTML = ''; return; }
       box.innerHTML = toShop(curPay()) ? `<div style="font-weight:800; font-size:16px;">Pickup your items at the shop</div><div style="font-size:14px; color:var(--muted); margin-top:4px;">We\u2019ll let you know here in the HUNK Portal when they\u2019re in.</div>`
         : `<div style="font-weight:800; font-size:16px;">Ship to your home</div>
         ${inp('csAName', 'Name', v.name, 'First Last')}${inp('csA1', 'Street address', v.address1, '123 Main St')}${inp('csA2', 'Apt / unit (optional)', v.address2, '')}
@@ -3349,8 +3357,9 @@ window.openEmailDraft = function(o){
     body.querySelectorAll('input[name="csPay"]').forEach(x => x.addEventListener('change', () => { resetQuote(); drawShip(); }));
     drawShip();
     go.onclick = async () => {
-      const pay = (body.querySelector('input[name="csPay"]:checked') || {}).value || 'card';
+      const pay = curPay();
       msg.textContent = ''; msg.className = 'status-msg';
+      if(!pay){ msg.textContent = 'Choose how you\u2019re paying first.'; msg.className = 'status-msg err'; return; }
       if(!csQuote){
         go.disabled = true; go.textContent = 'Getting your total…';
         try{

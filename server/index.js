@@ -2462,7 +2462,7 @@ async function printfulApi(path, opts) {
 }
 // Catalog: every product in the Printful store that isn't ignored, with the
 // variants still for sale. Cached 10 minutes.
-let storeCatalogCache = { at: 0, products: null, error: null };
+let storeCatalogCache = { at: 0, products: null, error: null }, storeCatalogLogged = false;
 async function storeCatalog(force) {
   if (!force && storeCatalogCache.products && Date.now() - storeCatalogCache.at < 10 * 60e3) return storeCatalogCache.products;
   const list = await printfulApi('/store/products?limit=100');
@@ -2473,9 +2473,14 @@ async function storeCatalog(force) {
     const variants = ((d && d.sync_variants) || [])
       .filter(v => v && !v.is_ignored && v.synced !== false && !/discontinued|^out_of_stock/.test(String(v.availability_status || '')))
       .map(v => {
-        const prev = (v.files || []).find(f => f.type === 'preview') || {};
-        return { id: v.id, name: v.name || '', size: v.size || '', color: v.color || '', image: prev.preview_url || (v.product && v.product.image) || p.thumbnail_url || '' };
+        // Every mockup saved on the listing (front, back, sleeves, ...), not just the first.
+        const images = [];
+        (v.files || []).filter(f => f && /preview|mockup/.test(String(f.type || '')) && f.visible !== false)
+          .forEach(f => { const u = f.preview_url || f.url || f.thumbnail_url; if (u && !images.includes(u)) images.push(u); });
+        if (!images.length && v.product && v.product.image) images.push(v.product.image);
+        return { id: v.id, name: v.name || '', size: v.size || '', color: v.color || '', image: images[0] || p.thumbnail_url || '', images };
       });
+    if (!storeCatalogLogged) { storeCatalogLogged = true; const sv = (d && d.sync_variants) || []; console.log(`[store] Printful product "${p.name}": ${sv.length} variants; files on the first: ${JSON.stringify(((sv[0] || {}).files || []).map(f => f.type + (f.visible === false ? '(hidden)' : '')))}`); }
     if (variants.length) products.push({ id: p.id, name: p.name || 'Item', thumb: p.thumbnail_url || (variants[0] && variants[0].image) || '', variants });
   }
   storeCatalogCache = { at: Date.now(), products, error: null };
