@@ -2475,7 +2475,7 @@ async function storeCatalog(force) {
       .map(v => {
         // Every mockup saved on the listing (front, back, sleeves, ...), not just the first.
         const images = [];
-        (v.files || []).filter(f => f && /preview|mockup/.test(String(f.type || '')) && f.visible !== false)
+        (v.files || []).filter(f => f && /preview|mockup/.test(String(f.type || '')))   // Printful marks these 'visible: false'; they're still the mockups
           .forEach(f => { const u = f.preview_url || f.url || f.thumbnail_url; if (u && !images.includes(u)) images.push(u); });
         if (!images.length && v.product && v.product.image) images.push(v.product.image);
         return { id: v.id, name: v.name || '', size: v.size || '', color: v.color || '', image: images[0] || p.thumbnail_url || '', images };
