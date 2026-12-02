@@ -793,6 +793,14 @@
       </span>
       <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
     </button>
+<button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+      <span class="dt-icon o"><svg class="kit-ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6a1 1 0 0 0-.4 1.3l1.6 3a1 1 0 0 0 1.2.5L7 11v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9l1 .4a1 1 0 0 0 1.2-.5l1.6-3a1 1 0 0 0-.4-1.3z"/></svg></span>
+      <span style="flex:1;">
+        <span style="display:block; font-size:18px; font-weight:800; color:#A85A08;">Company Store</span>
+        <span class="cs-tile-sub" style="display:block; font-size:13px; color:var(--muted); margin-top:2px;">College Hunks gear, shipped to your door &middot; tap to open</span>
+      </span>
+      <span style="font-size:22px; color:#A85A08;">&rsaquo;</span>
+    </button>
     </div>
     <div class="pgrp-label">On the road</div>
     <div class="pgrp">
@@ -913,6 +921,14 @@
         <span class="time-off-sub" style="display:block; font-size:13px; color:var(--muted); margin-top:2px;">Request day(s) off &middot; tap to open</span>
       </span>
       <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
+    </button>
+<button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+      <span class="dt-icon o"><svg class="kit-ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6a1 1 0 0 0-.4 1.3l1.6 3a1 1 0 0 0 1.2.5L7 11v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9l1 .4a1 1 0 0 0 1.2-.5l1.6-3a1 1 0 0 0-.4-1.3z"/></svg></span>
+      <span style="flex:1;">
+        <span style="display:block; font-size:18px; font-weight:800; color:#A85A08;">Company Store</span>
+        <span class="cs-tile-sub" style="display:block; font-size:13px; color:var(--muted); margin-top:2px;">College Hunks gear, shipped to your door &middot; tap to open</span>
+      </span>
+      <span style="font-size:22px; color:#A85A08;">&rsaquo;</span>
     </button>
     </div>
     <div class="pgrp-label">On the road</div>
@@ -1049,6 +1065,16 @@
     </div>
     <p class="status-msg" id="dwpStatus" style="margin:0 0 10px;"></p>
     <div id="dwpList"></div>
+  </div>
+
+  <div id="driverStoreView" style="display:none; max-width:640px; width:100%; margin:0 auto 40px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin:20px 0 16px;">
+      <button type="button" id="csBackBtn" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:6px 0;">&larr; Back</button>
+      <h2 class="display" style="margin:0; font-size:20px;">&#128085; Company Store</h2>
+      <button type="button" id="csCartBtn" style="background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:13px; font-weight:700; cursor:pointer;">Cart (0)</button>
+    </div>
+    <p class="status-msg" id="csStatus" style="margin:0 0 10px;"></p>
+    <div id="csBody"></div>
   </div>
 
   <div id="driverTimeOffView" style="display:none; max-width:640px; width:100%; margin:0 auto 40px;">
@@ -3113,6 +3139,260 @@ window.openEmailDraft = function(o){
     loadMyTimeOff();
   }
   document.querySelectorAll('.time-off-tile').forEach(t => t.addEventListener('click', showTimeOff));
+  // ---- Company Store (Printful) ----
+  // Branded items the Owner set up in Printful. The employee pays Printful's
+  // own cost (item, shipping, tax): by card, or by payroll deduction up to the
+  // cap in Configuration. Shipped to his home.
+  let csData = null, csPage = 'shop', csProduct = null, csPrices = {}, csQuote = null;
+  let csCart = [];
+  try{ csCart = JSON.parse(localStorage.getItem('cs_cart') || '[]') || []; }catch(e){ csCart = []; }
+  const csSaveCart = () => { try{ localStorage.setItem('cs_cart', JSON.stringify(csCart)); }catch(e){} document.getElementById('csCartBtn').textContent = `Cart (${csCart.reduce((t, i) => t + i.qty, 0)})`; };
+  const csMoney = n => '$' + Number(n || 0).toFixed(2);
+  const csBtn = (id, label, primary, extra) => `<button type="button" id="${id}" style="width:100%; margin-top:10px; padding:13px; font-size:16px; font-weight:800; border-radius:10px; cursor:pointer; ${primary ? 'background:var(--brand-green); color:#fff; border:none;' : 'background:#fff; border:1px solid var(--line); color:var(--charcoal);'} ${extra || ''}">${label}</button>`;
+  async function csPeek(){
+    try{
+      const r = await fetch(expBase() + '/store?peek=1', { headers: { 'Authorization': 'Bearer ' + driverToken } });
+      const d = r.ok ? await r.json() : { open: false };
+      document.querySelectorAll('.cs-tile').forEach(t => { t.style.display = d.open ? 'flex' : 'none'; });
+      const ready = d.toPickUp || [];
+      document.querySelectorAll('.cs-tile-sub').forEach(x => { x.textContent = ready.length ? 'Your order is at the shop \u2014 pick it up \u00b7 tap to open' : d.toPay ? `${d.toPay} order${d.toPay === 1 ? '' : 's'} waiting for your payment \u00b7 tap to open` : 'College Hunks gear \u00b7 tap to open'; });
+      if(ready.length) csPickupPopup(ready);
+    }catch(e){}
+  }
+  // Shows every time the portal opens until he marks it picked up.
+  function csPickupPopup(ready){
+    if(document.getElementById('csPickup') || document.getElementById('bioFlow')) return;
+    const ov = document.createElement('div'); ov.id = 'csPickup';
+    ov.style.cssText = 'position:fixed; inset:0; z-index:199990; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:18px;';
+    ov.innerHTML = `<div style="background:#fff; border-radius:16px; max-width:400px; width:100%; padding:22px 20px; text-align:center;">
+      <div style="font-size:44px;">\ud83d\udce6</div>
+      <div style="font-size:21px; font-weight:800; margin-top:6px;">Pickup your items at the shop</div>
+      <div style="font-size:14.5px; margin:10px 0 16px; text-align:left; background:#f6f4ef; border-radius:10px; padding:10px 12px;">${ready.map(o => o.items.map(i => `<div style="padding:2px 0;">${i.qty} \u00d7 ${driverEsc(i.name)}</div>`).join('')).join('')}</div>
+      <button type="button" id="csPickedUp" style="width:100%; padding:14px; font-size:17px; font-weight:800; background:var(--brand-green); color:#fff; border:none; border-radius:10px;">I picked them up</button>
+      <button type="button" id="csPickLater" style="width:100%; margin-top:8px; padding:11px; font-size:14px; background:#fff; border:1px solid var(--line); border-radius:10px;">Not yet</button>
+      <p id="csPickErr" style="color:#b3261e; font-weight:700; margin:8px 0 0;"></p></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#csPickLater').onclick = () => ov.remove();
+    ov.querySelector('#csPickedUp').onclick = async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      try{
+        for(const o of ready){ const r = await fetch(expBase() + '/store/orders/' + encodeURIComponent(o.id) + '/picked-up', { method: 'POST', headers: { 'Authorization': 'Bearer ' + driverToken } }); if(!r.ok && r.status !== 400) throw new Error(); }
+        ov.remove(); csPeek(); if(document.getElementById('driverStoreView').style.display === 'block') csLoad();
+      }catch(err){ ov.querySelector('#csPickErr').textContent = 'Couldn\u2019t save \u2014 check your connection.'; btn.disabled = false; }
+    };
+  }
+  async function csLoad(){
+    const st = document.getElementById('csStatus');
+    st.textContent = 'Loading…'; st.className = 'status-msg';
+    try{
+      const r = await fetch(expBase() + '/store', { headers: { 'Authorization': 'Bearer ' + driverToken } });
+      if(r.status === 401){ driverSessionExpired(); return; }
+      csData = await r.json();
+      if(!r.ok) throw new Error(csData.error || 'Could not load the store.');
+      st.textContent = csData.open ? (csData.error || '') : 'The store is closed right now.'; st.className = csData.error ? 'status-msg err' : 'status-msg';
+      // Drop cart items that aren't for sale anymore.
+      const ok = new Set(); (csData.products || []).forEach(p => p.variants.forEach(v => ok.add(String(v.id))));
+      csCart = csCart.filter(i => ok.has(String(i.variantId))); csSaveCart();
+      csRender();
+    }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
+  }
+  function csStatusPill(o){
+    const p = (bg, fg, t) => `<span style="background:${bg}; color:${fg}; padding:2px 8px; border-radius:10px; font-size:11.5px; font-weight:700; white-space:nowrap;">${t}</span>`;
+    if(o.toCompany && o.pickedUpAt) return p('#EAF6EE', 'var(--brand-green-dark)', 'Picked up');
+    if(o.toCompany && o.receivedAt && !['canceled', 'declined'].includes(o.status)) return p('#b3261e', '#fff', 'Ready for pickup');
+    return o.status === 'awaiting_approval' ? p('#FFF8E1', '#8a6d00', 'Waiting for approval')
+      : o.toCompany && o.status === 'shipped' ? p('#E8F0FB', '#1f4f87', 'On its way to the shop')
+      : o.status === 'awaiting_payment' ? p('#fdecea', '#b3261e', 'Needs payment')
+      : o.status === 'submitted' ? p('#E8F0FB', '#1f4f87', o.printfulStatus === 'inprocess' || o.printfulStatus === 'partial' ? 'Being made' : 'Ordered')
+      : o.status === 'shipped' ? p('#EAF6EE', 'var(--brand-green-dark)', 'Shipped')
+      : o.status === 'declined' ? p('#fdecea', '#b3261e', 'Declined')
+      : o.status === 'canceled' ? p('#f0f0f0', '#666', 'Canceled')
+      : p('#FFF3E0', '#a35a00', 'Problem — office notified');
+  }
+  function csOrdersHtml(){
+    const orders = (csData && csData.orders) || [];
+    if(!orders.length) return '';
+    const fmt = iso => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return `<div style="font-weight:800; font-size:15px; margin:22px 0 6px;">My Orders</div>` + orders.map(o => `<div style="background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;"><strong style="font-size:14.5px;">${csMoney(o.total)} · ${fmt(o.createdAt)}</strong>${csStatusPill(o)}</div>
+      <div style="font-size:13px; color:var(--muted); margin-top:3px;">${o.items.map(i => `${i.qty} × ${driverEsc(i.name)}`).join(', ')}</div>
+      ${o.toCompany ? `<div style="font-size:12.5px; margin-top:2px; font-weight:600;">Pickup your items at the shop${o.receivedAt && !o.pickedUpAt ? ' \u2014 they\u2019re there now' : ''}</div>` : ''}
+      ${o.toCompany && o.receivedAt && !o.pickedUpAt ? `<button type="button" class="cs-picked" data-id="${driverEsc(o.id)}" style="margin-top:8px; width:100%; padding:10px; background:var(--brand-green); color:#fff; border:none; border-radius:8px; font-weight:800; cursor:pointer;">I picked them up</button>` : ''}
+      <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">${o.pay === 'payroll' ? (o.deduction ? `Comes out of your ${new Date(new Date(o.deduction.week + 'T12:00:00').getTime() + 11 * 864e5).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} paycheck` : 'Payroll deduction') : o.paidAt ? 'Paid by card' : 'Pay by card'}</div>
+      ${o.status === 'declined' && o.declineReason ? `<div style="font-size:12.5px; color:#b3261e; margin-top:3px;">Reason: ${driverEsc(o.declineReason)}</div>` : ''}
+      ${o.payUrl ? `<a href="${driverEsc(o.payUrl)}" target="_blank" rel="noopener" style="display:block; text-align:center; margin-top:8px; padding:11px; background:var(--brand-green); color:#fff; border-radius:8px; font-weight:800; text-decoration:none;">Pay ${csMoney(o.total)} now ↗</a><div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Once it’s paid, your order goes to be made. Come back here to check.</div>` : ''}
+      ${(o.toCompany ? [] : (o.shipments || [])).filter(s => s.url || s.tracking).map(s => `<div style="font-size:13px; margin-top:5px;">📦 ${driverEsc(s.carrier || 'Tracking')}: ${s.url ? `<a href="${driverEsc(s.url)}" target="_blank" rel="noopener">${driverEsc(s.tracking || 'track it')}</a>` : driverEsc(s.tracking)}</div>`).join('')}
+      ${['awaiting_approval', 'awaiting_payment'].includes(o.status) ? `<button type="button" class="cs-cancel" data-id="${driverEsc(o.id)}" style="margin-top:8px; background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 12px; font-size:12.5px; cursor:pointer;">Cancel order</button>` : ''}
+    </div>`).join('');
+  }
+  function csRender(){
+    const body = document.getElementById('csBody');
+    if(!csData || !csData.open){ body.innerHTML = csOrdersHtml(); return; }
+    const products = csData.products || [];
+    if(csPage === 'product' && csProduct){ csRenderProduct(body); return; }
+    if(csPage === 'cart'){ csRenderCart(body); return; }
+    body.innerHTML = (products.length ? `<div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;">${products.map(p => `
+      <button type="button" class="cs-prod" data-id="${p.id}" style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px; text-align:left; cursor:pointer; font-family:inherit;">
+        <div style="aspect-ratio:1/1; background:#f4f1ea; border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center;">${p.thumb ? `<img src="${driverEsc(p.thumb)}" alt="" loading="lazy" style="width:100%; height:100%; object-fit:contain;">` : '👕'}</div>
+        <div style="font-weight:700; font-size:14px; margin-top:6px; line-height:1.25;">${driverEsc(p.name)}</div>
+        <div style="font-size:12px; color:var(--muted);">${new Set(p.variants.map(v => v.color).filter(Boolean)).size > 1 ? new Set(p.variants.map(v => v.color).filter(Boolean)).size + ' colors · ' : ''}${p.variants.length} option${p.variants.length === 1 ? '' : 's'}</div>
+      </button>`).join('')}</div>` : '<p class="form-note">Nothing in the store yet.</p>')
+      + `<p style="font-size:12px; color:var(--muted); margin:10px 0 0;">You pay what it costs the company — the item, shipping and tax, no markup. Shipped to your home.</p>`
+      + csOrdersHtml();
+    body.querySelectorAll('.cs-prod').forEach(b => b.onclick = () => { csProduct = products.find(p => String(p.id) === b.dataset.id); csPage = 'product'; csRender(); window.scrollTo(0, 0); });
+    csWireCancel(body);
+  }
+  function csWireCancel(body){
+    body.querySelectorAll('.cs-picked').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try{ await fetch(expBase() + '/store/orders/' + encodeURIComponent(b.dataset.id) + '/picked-up', { method: 'POST', headers: { 'Authorization': 'Bearer ' + driverToken } }); }catch(e){}
+      csLoad(); csPeek();
+    });
+    body.querySelectorAll('.cs-cancel').forEach(b => b.onclick = async () => {
+      if(!confirm('Cancel this order?')) return;
+      b.disabled = true;
+      try{
+        const r = await fetch(expBase() + '/store/orders/' + encodeURIComponent(b.dataset.id) + '/cancel', { method: 'POST', headers: { 'Authorization': 'Bearer ' + driverToken } });
+        const d = await r.json().catch(() => ({})); if(!r.ok) alert(d.error || 'Could not cancel.');
+      }catch(e){ alert('Could not cancel — check your connection.'); }
+      csLoad();
+    });
+  }
+  async function csRenderProduct(body){
+    const p = csProduct, colors = [...new Set(p.variants.map(v => v.color).filter(Boolean))];
+    let color = colors[0] || '', variant = null;
+    const sizesFor = c => p.variants.filter(v => !colors.length || v.color === c);
+    const draw = () => {
+      const opts = sizesFor(color);
+      if(!variant || !opts.includes(variant)) variant = opts[0];
+      const price = csPrices[variant.id];
+      body.innerHTML = `<button type="button" id="csToShop" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:0 0 8px;">&larr; All items</button>
+        <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px;">
+          <div style="background:#f4f1ea; border-radius:8px; overflow:hidden; display:flex; justify-content:center;">${variant.image || p.thumb ? `<img src="${driverEsc(variant.image || p.thumb)}" alt="" style="width:100%; max-height:360px; object-fit:contain;">` : ''}</div>
+          <div style="font-size:18px; font-weight:800; margin-top:10px;">${driverEsc(p.name)}</div>
+          <div style="font-size:22px; font-weight:800; color:var(--brand-green-dark); margin-top:2px;">${price != null ? csMoney(price) : '<span style="font-size:14px; color:var(--muted); font-weight:600;">Getting the price…</span>'}</div>
+          <div style="font-size:12px; color:var(--muted);">plus shipping and tax, shown before you order</div>
+          ${colors.length > 1 ? `<label style="display:block; font-size:13px; margin-top:10px;">Color <select id="csColor" style="display:block; width:100%; margin-top:3px; padding:10px; font-size:16px;">${colors.map(c => `<option${c === color ? ' selected' : ''}>${driverEsc(c)}</option>`).join('')}</select></label>` : colors.length ? `<div style="font-size:13px; margin-top:10px;">Color: <strong>${driverEsc(colors[0])}</strong></div>` : ''}
+          ${opts.length > 1 || opts[0].size ? `<label style="display:block; font-size:13px; margin-top:10px;">Size <select id="csSize" style="display:block; width:100%; margin-top:3px; padding:10px; font-size:16px;">${opts.map(v => `<option value="${v.id}"${v === variant ? ' selected' : ''}>${driverEsc(v.size || v.name)}${csPrices[v.id] != null && csPrices[v.id] !== price ? ' — ' + csMoney(csPrices[v.id]) : ''}</option>`).join('')}</select></label>` : ''}
+          <label style="display:block; font-size:13px; margin-top:10px;">How many <input type="number" id="csQty" min="1" max="20" value="1" style="display:block; width:100px; margin-top:3px; padding:10px; font-size:16px;"></label>
+          ${csBtn('csAdd', 'Add to cart', true)}
+          <p class="status-msg" id="csAddMsg" style="margin:8px 0 0;"></p>
+        </div>`;
+      body.querySelector('#csToShop').onclick = () => { csPage = 'shop'; csRender(); };
+      const cSel = body.querySelector('#csColor'); if(cSel) cSel.onchange = () => { color = cSel.value; variant = null; draw(); };
+      const sSel = body.querySelector('#csSize'); if(sSel) sSel.onchange = () => { variant = p.variants.find(v => String(v.id) === sSel.value); draw(); };
+      body.querySelector('#csAdd').onclick = () => {
+        const qty = Math.max(1, Math.min(20, Math.floor(Number(body.querySelector('#csQty').value) || 1)));
+        const hit = csCart.find(i => String(i.variantId) === String(variant.id));
+        if(hit) hit.qty = Math.min(20, hit.qty + qty); else csCart.push({ variantId: variant.id, qty, name: variant.name || p.name, image: variant.image || p.thumb });
+        csSaveCart(); csQuote = null;
+        const m = body.querySelector('#csAddMsg'); m.innerHTML = `✓ Added. <a href="#" id="csGoCart">Go to cart</a>`; m.className = 'status-msg ok';
+        m.querySelector('#csGoCart').onclick = e => { e.preventDefault(); csPage = 'cart'; csRender(); window.scrollTo(0, 0); };
+      };
+    };
+    draw();
+    if(p.variants.some(v => csPrices[v.id] == null)){
+      try{
+        const r = await fetch(expBase() + '/store/prices/' + p.id, { headers: { 'Authorization': 'Bearer ' + driverToken } });
+        if(r.ok){ Object.assign(csPrices, (await r.json()).prices || {}); if(csPage === 'product' && csProduct === p) draw(); }
+      }catch(e){}
+    }
+  }
+  function csRenderCart(body){
+    const a = (csData && csData.address) || {}, payrollMax = Number(csData && csData.payrollMax) || 0;
+    const shipMode = (csData && csData.shipMode) || 'home', toShop = pay => pay === 'payroll' || shipMode === 'all';
+    const inp = (id, label, val, ph, extra) => `<label style="display:block; font-size:13px; margin-top:8px; ${extra || ''}">${label}<input id="${id}" value="${driverEsc(val || '')}" placeholder="${ph || ''}" style="display:block; width:100%; margin-top:3px; padding:10px; font-size:16px; box-sizing:border-box;"></label>`;
+    body.innerHTML = `<button type="button" id="csToShop" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:0 0 8px;">&larr; Keep shopping</button>
+      <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px;">
+        <div style="font-weight:800; font-size:16px;">Your cart</div>
+        ${csCart.length ? csCart.map((i, k) => `<div style="display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line);">
+          ${i.image ? `<img src="${driverEsc(i.image)}" alt="" style="width:48px; height:48px; object-fit:contain; background:#f4f1ea; border-radius:6px;">` : ''}
+          <div style="flex:1; font-size:14px;">${driverEsc(i.name)}</div>
+          <input type="number" class="cs-q" data-k="${k}" min="0" max="20" value="${i.qty}" style="width:58px; padding:6px; font-size:15px;">
+        </div>`).join('') : '<p class="form-note">Your cart is empty.</p>'}
+      </div>
+      ${csCart.length ? `<div id="csShipBox" style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;"></div>
+      <div style="background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:12px;">
+        <div style="font-weight:800; font-size:16px;">How do you want to pay?</div>
+        <label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="card" checked style="margin-top:3px;"> <span><strong>Card</strong><br><span style="font-size:12.5px; color:var(--muted);">You get a secure Square link to pay now.</span></span></label>
+        ${payrollMax > 0 && csData.payrollReady ? `<label style="display:flex; gap:8px; align-items:flex-start; margin-top:8px; font-size:14.5px; text-transform:none; letter-spacing:normal;"><input type="radio" name="csPay" value="payroll" style="margin-top:3px;"> <span><strong>Take it out of my paycheck</strong><br><span style="font-size:12.5px; color:var(--muted);">Orders up to ${csMoney(payrollMax)}. Comes out of your next paycheck. Pickup your items at the shop.</span></span></label>` : ''}
+      </div>
+      <div id="csQuoteBox" style="background:#fff; border:2px solid var(--brand-green); border-radius:12px; padding:12px; margin-top:12px; display:none;"></div>
+      <p class="status-msg" id="csCartMsg" style="margin:8px 0 0;"></p>
+      ${csBtn('csGetQuote', 'See my total', true)}` : ''}`;
+    body.querySelector('#csToShop').onclick = () => { csPage = 'shop'; csRender(); };
+    body.querySelectorAll('.cs-q').forEach(q => q.onchange = () => {
+      const k = Number(q.dataset.k), n = Math.max(0, Math.min(20, Math.floor(Number(q.value) || 0)));
+      if(n === 0) csCart.splice(k, 1); else csCart[k].qty = n;
+      csSaveCart(); csQuote = null; csRenderCart(body);
+    });
+    if(!csCart.length) return;
+    const curPay = () => (body.querySelector('input[name="csPay"]:checked') || {}).value || 'card';
+    // Home address, or -- when the Owner ships these orders to the shop -- where it's going.
+    let typedAddr = null;
+    const drawShip = () => {
+      const box = body.querySelector('#csShipBox');
+      if(box.querySelector('#csA1')) typedAddr = readAddr();
+      const v = typedAddr || a;
+      box.innerHTML = toShop(curPay()) ? `<div style="font-weight:800; font-size:16px;">Pickup your items at the shop</div><div style="font-size:14px; color:var(--muted); margin-top:4px;">We\u2019ll let you know here in the HUNK Portal when they\u2019re in.</div>`
+        : `<div style="font-weight:800; font-size:16px;">Ship to your home</div>
+        ${inp('csAName', 'Name', v.name, 'First Last')}${inp('csA1', 'Street address', v.address1, '123 Main St')}${inp('csA2', 'Apt / unit (optional)', v.address2, '')}
+        <div style="display:flex; gap:8px;">${inp('csCity', 'City', v.city, 'Augusta', 'flex:2; min-width:0;')}${inp('csState', 'State', v.state || 'GA', 'GA', 'flex:1; min-width:0;')}${inp('csZip', 'ZIP', v.zip, '30909', 'flex:1.3; min-width:0;')}</div>
+        ${inp('csPhone', 'Phone (for the delivery, optional)', v.phone, '')}`;
+      box.querySelectorAll('input').forEach(x => x.addEventListener('input', resetQuote));
+    };
+    const readAddr = () => !body.querySelector('#csA1') ? null : ({ name: body.querySelector('#csAName').value.trim(), address1: body.querySelector('#csA1').value.trim(), address2: body.querySelector('#csA2').value.trim(),
+      city: body.querySelector('#csCity').value.trim(), state: body.querySelector('#csState').value.trim(), zip: body.querySelector('#csZip').value.trim(), phone: body.querySelector('#csPhone').value.trim() });
+    const items = () => csCart.map(i => ({ variantId: i.variantId, qty: i.qty }));
+    const msg = body.querySelector('#csCartMsg'), qb = body.querySelector('#csQuoteBox'), go = body.querySelector('#csGetQuote');
+    function resetQuote(){ csQuote = null; qb.style.display = 'none'; go.textContent = 'See my total'; }
+    body.querySelectorAll('input[name="csPay"]').forEach(x => x.addEventListener('change', () => { resetQuote(); drawShip(); }));
+    drawShip();
+    go.onclick = async () => {
+      const pay = (body.querySelector('input[name="csPay"]:checked') || {}).value || 'card';
+      msg.textContent = ''; msg.className = 'status-msg';
+      if(!csQuote){
+        go.disabled = true; go.textContent = 'Getting your total…';
+        try{
+          const r = await fetch(expBase() + '/store/quote', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + driverToken }, body: JSON.stringify({ items: items(), address: readAddr(), pay }) });
+          const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || 'Could not get a price.');
+          csQuote = d.costs; const c = d.costs;
+          const row = (l, v, b) => `<div style="display:flex; justify-content:space-between; font-size:${b ? 17 : 14}px; ${b ? 'font-weight:800; border-top:1px solid var(--line); margin-top:6px; padding-top:6px;' : ''}"><span>${l}</span><span>${v}</span></div>`;
+          qb.innerHTML = row('Items', csMoney(c.subtotal)) + (c.fees ? row('Setup fees', csMoney(c.fees)) : '') + (c.discount ? row('Discount', '−' + csMoney(c.discount)) : '') + row('Shipping', csMoney(c.shipping)) + row('Tax', csMoney(c.tax)) + row('Total', csMoney(c.total), true)
+            + (pay === 'payroll' && c.total > payrollMax ? `<div style="font-size:12.5px; color:#b3261e; margin-top:6px;">That’s over the ${csMoney(payrollMax)} paycheck limit — pay by card or take something out.</div>` : '');
+          qb.style.display = 'block'; go.textContent = `Place order — ${csMoney(c.total)}`;
+        }catch(err){ msg.textContent = err.message; msg.className = 'status-msg err'; go.textContent = 'See my total'; }
+        go.disabled = false; return;
+      }
+      if(pay === 'payroll' && !confirm(`${csMoney(csQuote.total)} will come out of your next paycheck. Place the order?`)) return;
+      go.disabled = true; go.textContent = 'Placing your order…';
+      try{
+        const r = await fetch(expBase() + '/store/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + driverToken }, body: JSON.stringify({ items: items(), address: readAddr(), pay }) });
+        const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || 'Could not place the order.');
+        csCart = []; csSaveCart(); csQuote = null; csPage = 'shop';
+        const o = d.order;
+        await csLoad();
+        const st = document.getElementById('csStatus');
+        st.textContent = o.status === 'awaiting_approval' ? '✓ Order sent. It’s waiting for the Owner’s OK — you’ll see it update below.'
+          : o.status === 'awaiting_payment' ? '✓ Order saved. Tap “Pay now” below to finish — it’s made once it’s paid.'
+          : o.status === 'submitted' ? (o.toCompany ? '\u2713 Ordered! Pickup your items at the shop \u2014 you\u2019ll get a heads-up here when they\u2019re in.' : '\u2713 Ordered! It\u2019s being made and will ship to your home.')
+          : 'Your order was saved, but there was a problem sending it. The office has been told.';
+        st.className = o.status === 'failed' ? 'status-msg err' : 'status-msg ok';
+        window.scrollTo(0, 0);
+      }catch(err){ msg.textContent = err.message; msg.className = 'status-msg err'; go.disabled = false; go.textContent = `Place order — ${csMoney(csQuote.total)}`; }
+    };
+  }
+  function showStore(){
+    showOnlyDriverGateView('driverStoreView');
+    csPage = 'shop'; csSaveCart();
+    document.getElementById('csBody').innerHTML = '';
+    csLoad();
+  }
+  document.querySelectorAll('.cs-tile').forEach(t => t.addEventListener('click', showStore));
+  document.getElementById('csBackBtn').addEventListener('click', () => driverRole === 'wingman' ? showWingmanMenu() : showDriverMenu());
+  document.getElementById('csCartBtn').addEventListener('click', () => { if(!csData || !csData.open) return; csPage = 'cart'; csRender(); window.scrollTo(0, 0); });
+  // Back from Square's payment page: refresh so a paid order moves along.
+  document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && document.getElementById('driverStoreView').style.display === 'block' && csPage === 'shop') csLoad(); });
   document.getElementById('toBackBtn').addEventListener('click', () => showDriverMenu());
   ['input', 'change'].forEach(ev => { document.getElementById('toStart').addEventListener(ev, toUpdateSummary); document.getElementById('toEnd').addEventListener(ev, toUpdateSummary); });
   document.getElementById('toSubmitBtn').addEventListener('click', async (e) => {
@@ -3978,6 +4258,7 @@ window.openEmailDraft = function(o){
     setTimeout(() => { try{ refreshTeamDot(); }catch(e){} }, 1200);
     setTimeout(() => { try{ loadCrewLinks(); }catch(e){} }, 900);
     setTimeout(() => { try{ loadBioTask(); }catch(e){} }, 2500);
+    setTimeout(() => { try{ csPeek(); }catch(e){} }, 1500);
     setTimeout(() => { try{ hunkResumeAfterReload(); }catch(e){} }, 400);   // back from a reload mid-photo?
     setTimeout(() => { try{ loadMyWorkPackages(); }catch(e){} }, 300);
     setTimeout(() => { try{ showMaterialsReminder(); }catch(e){} }, 900);
@@ -5113,7 +5394,7 @@ window.openEmailDraft = function(o){
   });
 
   // ---------- Wingman Portal ----------
-  const DRIVER_GATE_VIEW_IDS = ['driverCodeForm', 'driverMenuView', 'driverMoneyView', 'driverTimeOffView', 'driverWorkPkgView', 'driverEsignView', 'driverInspectionView', 'driverNbhdView', 'driverTruckDocsView', 'driverEodView', 'driverWingmanView', 'driverJunkRemovalView', 'driverMovingView', 'wingmanMenuView', 'wingmanCaptainReviewView', 'driverWeightTicketView'];
+  const DRIVER_GATE_VIEW_IDS = ['driverCodeForm', 'driverMenuView', 'driverMoneyView', 'driverStoreView', 'driverTimeOffView', 'driverWorkPkgView', 'driverEsignView', 'driverInspectionView', 'driverNbhdView', 'driverTruckDocsView', 'driverEodView', 'driverWingmanView', 'driverJunkRemovalView', 'driverMovingView', 'wingmanMenuView', 'wingmanCaptainReviewView', 'driverWeightTicketView'];
   // Hides every HUNK Portal screen. Finds them on the page rather than via
   // DRIVER_GATE_VIEW_IDS, which isn't defined yet when the menu first shows.
   function hideAllDriverGateViews(){
@@ -5151,6 +5432,7 @@ window.openEmailDraft = function(o){
     setTimeout(() => { try{ refreshTeamDot(); }catch(e){} }, 1200);
     setTimeout(() => { try{ loadCrewLinks(); }catch(e){} }, 900);
     setTimeout(() => { try{ loadBioTask(); }catch(e){} }, 2500);
+    setTimeout(() => { try{ csPeek(); }catch(e){} }, 1500);
     hideAllDriverGateViews();   // newer screens (My Money, Onboarding Paperwork, ...) included
     loadDriveTodayOption();
     driverActiveTask = null;
@@ -8992,6 +9274,7 @@ window.openEmailDraft = function(o){
       <button type="button" class="mgrreview-tab-btn" data-tab="underbilled" id="mgrreview_tab_underbilled" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Underbilled Jobs <span id="mgrreview_underbilledTabCount"></span></button>
       <button type="button" class="mgrreview-tab-btn" data-tab="truckconditions" id="mgrreview_tab_truckconditions" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Truck Conditions <span id="mgrreview_truckConditionsTabCount"></span></button>
       <button type="button" class="mgrreview-tab-btn" data-tab="drivingsafety" id="mgrreview_tab_drivingsafety" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Motive Events <span id="mgrreview_drivingSafetyTabCount" style="color:var(--brand-orange);"></span></button>
+      <button type="button" class="mgrreview-tab-btn" data-tab="store" id="mgrreview_tab_store" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Company Store <span id="mgrreview_storeTabCount" style="color:#b3261e; font-weight:800;"></span></button>
       <button type="button" class="mgrreview-tab-btn" data-tab="junkremoval" id="mgrreview_tab_junkremoval" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Junk Removal</button>
       <button type="button" class="mgrreview-tab-btn" data-tab="roadtests" id="mgrreview_tab_roadtests" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Road Tests <span id="mgrreview_roadtestsTabCount" style="color:#b3261e; font-weight:800;"></span></button>
       <button type="button" class="mgrreview-tab-btn" data-tab="timeoff" id="mgrreview_tab_timeoff" style="background:none; border:none; border-bottom:3px solid transparent; padding:10px 16px 10px 4px; margin-right:20px; font-weight:600; font-size:14px; cursor:pointer; color:var(--muted); font-family:inherit;">Time Off <span id="mgrreview_timeoffTabCount" style="color:#b3261e; font-weight:800;"></span></button>
@@ -9209,6 +9492,11 @@ window.openEmailDraft = function(o){
       <div id="mgrreview_truckReviewedRows" style="display:none; margin-top:10px;"></div>
     </div>
 
+    <div class="panel" id="mgrreview_panel_store" style="display:none;">
+      <h3>Company Store</h3>
+      <p class="form-note" style="margin-top:0;">Orders from the HUNK Portal&rsquo;s Company Store. Totals are Printful&rsquo;s cost (item, shipping, tax). Orders over the approval amount in Configuration &rarr; Pay wait here for the Owner; approving sends the order to Printful, which charges the card on file (a card order goes once the employee pays). Paycheck orders ship to you: click <strong>Mark received</strong> when one arrives, and the employee gets a pop-up in the HUNK Portal until he marks it picked up. Paycheck deductions show in Extra Pay&rsquo;s Loans &amp; Store column.</p>
+      <div id="mgrreview_storeBox"></div>
+    </div>
     <div class="panel" id="mgrreview_panel_drivingsafety" style="display:none;">
       <h3>Motive Events</h3>
       <p class="form-note" style="margin-top:0;">Safety events from Motive (hard braking, speeding, phone use and the rest), put on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. Mark each event Pass (not the driver&rsquo;s fault) or Fail (his fault), or move it to the person who was really driving. Only a Fail counts against the Driving Safety part of the Captain score; an event still waiting on your call doesn&rsquo;t count either way.</p>
@@ -10916,7 +11204,7 @@ window.openEmailDraft = function(o){
             <div class="dashSectionTitleRow">
               <span class="dashSectionEmoji" aria-hidden="true"><svg class="kit-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg></span>
               <span>Pay</span>
-              <span class="dashSectionCount">(2)</span>
+              <span class="dashSectionCount">(3)</span>
             </div>
           </div>
         </button>
@@ -10929,6 +11217,36 @@ window.openEmailDraft = function(o){
             <button type="button" id="appset_mileageRateSaveBtn" style="background:var(--brand-green); border:none; color:#fff; font-weight:600; padding:10px 16px; border-radius:6px; cursor:pointer; font-family:inherit;">Save Rate</button>
             <span class="status-msg" id="appset_mileageRateStatus"></span>
             <div id="appset_mileageRateNow" style="font-size:12.5px; color:var(--muted); margin-top:4px; width:100%;"></div>
+          </div>
+        </div>
+        <div class="panel" id="set_companyStorePanel" data-collapsible="true">
+          <h3>Company Store (Printful)</h3>
+          <p class="form-note" style="margin-top:0;">Branded gear employees can order from the HUNK Portal. Set up the products in your Printful store (Printful &rarr; Stores &rarr; your store &rarr; Add product); everything not ignored there shows in the portal. Employees pay Printful&rsquo;s cost &mdash; the item, shipping and tax, no markup &mdash; and it ships to their home. Card payments go through your Square account; Printful charges your card on file when an order is sent to them.</p>
+          <div id="appset_storeConn" style="font-size:13px; margin:0 0 10px;"></div>
+          <label style="display:flex; gap:8px; align-items:center; text-transform:none; letter-spacing:normal; font-size:14px;"><input type="checkbox" id="appset_storeEnabled"> Open the store in the HUNK Portal</label>
+          <div class="form-grid" style="grid-template-columns:auto auto; align-items:end; margin-top:8px;">
+            <label title="0 = card only">Payroll deduction: largest order ($) <input type="number" min="0" step="1" id="appset_storePayrollMax" placeholder="0" style="max-width:120px;"></label>
+            <label title="Orders over this wait for your approval in Extra Pay. 0 = you approve every order.">No approval needed up to ($) <input type="number" min="0" step="1" id="appset_storeAutoMax" placeholder="0" style="max-width:120px;"></label>
+          </div>
+          <label style="margin-top:12px;">Card orders ship to
+            <select id="appset_storeShipMode" style="max-width:420px;">
+              <option value="home">The employee&rsquo;s home</option>
+              <option value="all">The address below (picked up at the shop)</option>
+            </select></label>
+          <div style="font-size:13px; font-weight:700; margin-top:10px;">Ship-to address for paycheck orders<span id="appset_storeShipAllNote"> (and card orders)</span></div>
+          <div id="appset_storeShipBox" class="form-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr)); align-items:end; margin-top:6px;">
+            <label>Business name on the label <input id="appset_storeShipName" placeholder="College Hunks Augusta"></label>
+            <label>Street address <input id="appset_storeShip1"></label>
+            <label>Suite / unit <input id="appset_storeShip2"></label>
+            <label>City <input id="appset_storeShipCity"></label>
+            <label>State <input id="appset_storeShipState" maxlength="2" style="max-width:70px;"></label>
+            <label>ZIP <input id="appset_storeShipZip" style="max-width:110px;"></label>
+            <label>Phone (for the carrier) <input id="appset_storeShipPhone"></label>
+          </div>
+          <p class="form-note" style="margin:4px 0 0;">Paycheck orders always ship here (your shop or your house), addressed to the employee in care of your business, and the employee is told to pick them up at the shop. When one arrives, click <strong>Mark received</strong> in Manager Review &rarr; Company Store; the employee gets a pop-up in the HUNK Portal until he taps &ldquo;I picked them up&rdquo;. Paycheck orders aren&rsquo;t offered until this address is filled in. Payroll deduction set to 0 means card only. Orders over the approval amount wait for you in Manager Review &rarr; Company Store; 0 means you approve every order. A payroll order comes out of the next paycheck in Extra Pay&rsquo;s Loans &amp; Store column.</p>
+          <div class="form-actions">
+            <button type="button" id="appset_storeSaveBtn" style="background:var(--brand-green); border:none; color:#fff; font-weight:600; padding:10px 16px; border-radius:6px; cursor:pointer; font-family:inherit;">Save Store Settings</button>
+            <span class="status-msg" id="appset_storeStatus"></span>
           </div>
         </div>
         <div class="panel" id="set_commissionPanel" data-collapsible="true">
@@ -15225,7 +15543,7 @@ window.openEmailDraft = function(o){
       // Damage Claims page stamp (and save) any older claims first, so a
       // claim can never land on two paychecks.
       try{ if(window.loadDamageClaimsData) await window.loadDamageClaimsData(); }catch(err){}
-      const [roster, tipsData, manualData, laborWeeks, archiveResult, uploadsResult, reviewItemsResult, driversResult, googleReviewAllocations, damageClaimsForPay, expenseClaimsForPay, crewLoansRaw] = await Promise.all([
+      const [roster, tipsData, manualData, laborWeeks, archiveResult, uploadsResult, reviewItemsResult, driversResult, googleReviewAllocations, damageClaimsForPay, expenseClaimsForPay, crewLoansRaw, storeOrdersRaw] = await Promise.all([
         window.getCurrentEmployeeRoster(),
         window.dashboardApi.get('square-tip-allocations', {allocations:{}, overrides:{}}),
         window.dashboardApi.get(EXTRA_PAY_MANUAL_KEY, {}),
@@ -15237,11 +15555,15 @@ window.openEmailDraft = function(o){
         window.dashboardApi.get('google-review-allocations', {}),
         window.dashboardApi.get('damage-claims', []),
         window.dashboardApi.get('expense-claims', []),
-        window.dashboardApi.get('crew-loans', [])
+        window.dashboardApi.get('crew-loans', []),
+        window.dashboardApi.get('company-store-orders', []).catch(() => [])
       ]);
 
       extraPayManualData = manualData || {};
       const crewLoansForPay = Array.isArray(crewLoansRaw) ? crewLoansRaw : [];
+      // Company Store orders paid by payroll deduction come off the paycheck
+      // for the pay week they were sent to Printful (Loans & Store column).
+      const storeDeductions = (Array.isArray(storeOrdersRaw) ? storeOrdersRaw : []).filter(o => o && o.deduction && Number(o.deduction.amount) > 0 && !['canceled', 'declined'].includes(o.status));
       const allocations = (tipsData && tipsData.allocations) || {};
       // A week's ADP payroll report has been uploaded once Labor Cost has
       // a record for it -- that's the trigger to auto-collapse it here.
@@ -15300,7 +15622,8 @@ window.openEmailDraft = function(o){
         // Loan repayments scheduled for this pay week (approved loans).
         const loanThisWeek = [];
         crewLoansForPay.forEach(l => { if(l && l.status === 'approved') (l.installments || []).forEach(i => { if(i.week === weekStart && Number(i.amount) > 0) loanThisWeek.push({ l, amount: Number(i.amount) }); }); });
-        const names = dedupeAndSortNames([...(roster || []), ...Object.keys(tipTotals), ...Object.keys(reviewCounts), ...loanThisWeek.map(x => x.l.employeeName)]);
+        const storeThisWeek = storeDeductions.filter(o => o.deduction.week === weekStart);
+        const names = dedupeAndSortNames([...(roster || []), ...Object.keys(tipTotals), ...Object.keys(reviewCounts), ...loanThisWeek.map(x => x.l.employeeName), ...storeThisWeek.map(o => o.employeeName)]);
         const loanByName = {};
         loanThisWeek.forEach(({ l, amount }) => {
           const match = names.find(n => nameCoreKey(n) === nameCoreKey(l.employeeName));
@@ -15309,6 +15632,13 @@ window.openEmailDraft = function(o){
           const ins = (l.installments || []).filter(i => Number(i.amount) > 0), k = ins.findIndex(i => i.week === weekStart) + 1;
           e.total += amount;
           e.lines.push(`${extraPayMoney(l.approvedAmount)} loan approved ${extraPayFmtDateShort((l.decidedAt || '').slice(0, 10))}: payment ${k} of ${ins.length} \u2014 ${extraPayMoney(amount)}`);
+        });
+        storeThisWeek.forEach(o => {
+          const match = names.find(n => nameCoreKey(n) === nameCoreKey(o.employeeName));
+          if(!match) return;
+          const e = loanByName[match] = loanByName[match] || { total: 0, lines: [] };
+          e.total += Number(o.deduction.amount);
+          e.lines.push(`Company Store order ${extraPayFmtDateShort((o.submittedAt || o.createdAt || '').slice(0, 10))} (${(o.items || []).map(i => i.qty + ' \u00d7 ' + i.name).join(', ')}) \u2014 ${extraPayMoney(o.deduction.amount)}`);
         });
         // Damage claims whose Total Cost was entered this week come off the
         // job's Captain's commission -- the last step, never below $0.
@@ -15674,6 +16004,65 @@ window.openEmailDraft = function(o){
     fn(l);
     return window.dashboardApi.set(CREW_LOANS_KEY, loans);
   }
+
+  // ---- Company Store orders (HUNK Portal -> Company Store, via Printful) ----
+  // Orders over the "no approval needed" amount wait here. Payroll orders
+  // come off the paycheck in the Loans & Store column below.
+  async function loadStoreOrdersPanel(){
+    const box = document.getElementById('mgrreview_storeBox'); if(!box) return;
+    let d;
+    try{ const r = await fetch(`${API_BASE}/api/admin/store`, { headers: authHeaders() }); if(!r.ok){ box.innerHTML = ''; return; } d = await r.json(); }catch(e){ return; }
+    const orders = d.orders || [], canApprove = !!d.canApprove;
+    // Needs someone: approvals (Owner), orders Printful turned away, and
+    // packages Printful shipped to the shop that aren't marked received.
+    const attention = orders.filter(o => (canApprove && ['awaiting_approval', 'failed'].includes(o.status)) || (o.toCompany && o.status === 'shipped' && !o.receivedAt)).length;
+    window.storeAttentionCount = attention;
+    const tc = document.getElementById('mgrreview_storeTabCount'); if(tc) tc.textContent = attention ? `(${attention})` : '';
+    if(window.updateManagerReviewTileBadge) window.updateManagerReviewTileBadge();
+    if(!orders.length){ box.innerHTML = '<p class="form-note" style="margin:6px 0 0;">No store orders yet.</p>'; return; }
+    const esc = extraPayEsc, money = extraPayMoney, fmt = iso => iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    const label = o => o.toCompany && o.pickedUpAt ? `Picked up ${fmt(o.pickedUpAt)}` : o.toCompany && o.receivedAt && !['canceled', 'declined'].includes(o.status) ? `At the shop since ${fmt(o.receivedAt)} \u2014 not picked up yet` : ({ awaiting_approval: 'Waiting on you', awaiting_payment: 'Waiting for their card payment', submitted: o.printfulStatus === 'inprocess' ? 'Being made' : 'Sent to Printful', shipped: 'Shipped', declined: 'Declined', canceled: 'Canceled', failed: 'Problem' })[o.status] || o.status;
+    const color = o => o.toCompany && o.pickedUpAt ? 'var(--brand-green-dark)' : o.toCompany && o.receivedAt ? '#a35a00' : o.status === 'awaiting_approval' ? '#8a6d00' : o.status === 'failed' ? '#b3261e' : o.status === 'shipped' ? 'var(--brand-green-dark)' : 'var(--muted)';
+    const row = o => `<div class="store-row" data-id="${esc(o.id)}" style="border-top:1px solid var(--line); padding:9px 0;">
+      <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;"><div><strong>${esc(o.employeeName)}</strong> · <strong>${money(o.total)}</strong> · ${o.pay === 'payroll' ? 'payroll deduction' : 'card'} <span class="form-note" style="display:inline;">· ${fmt(o.createdAt)}</span></div>
+        <span style="font-size:12px; font-weight:700; color:${color(o)};">${label(o)}</span></div>
+      <div style="font-size:13px; margin-top:2px;">${(o.items || []).map(i => `${i.qty} × ${esc(i.name)}`).join(', ')}</div>
+      <div class="form-note" style="margin:2px 0 0;">${o.toCompany ? 'Ships to you \u2014 pickup at the shop' : 'Ships to ' + esc([o.address && o.address.city, o.address && o.address.state].filter(Boolean).join(', '))} · items ${money(o.costs && o.costs.subtotal)}, shipping ${money(o.costs && o.costs.shipping)}, tax ${money(o.costs && o.costs.tax)}${o.chargedTotal && Math.abs(o.chargedTotal - o.total) > 0.009 ? ` · Printful charged ${money(o.chargedTotal)}` : ''}${o.deduction ? ` · off the week of ${extraPayFmtDateShort(o.deduction.week)} paycheck` : ''}</div>
+      ${o.adminError ? `<div style="font-size:12.5px; color:#b3261e; margin-top:3px;">${esc(o.adminError)}</div>` : ''}
+      ${(o.shipments || []).filter(x => x.url).map(x => `<div style="font-size:12.5px; margin-top:2px;"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.carrier || 'Tracking')} ${esc(x.tracking || '')}</a></div>`).join('')}
+      <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+        ${o.status === 'awaiting_approval' && canApprove ? `<button type="button" class="btn-primary store-act" data-act="approve">Approve</button><button type="button" class="store-act" data-act="decline" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer;">Decline</button>` : ''}
+        ${o.status === 'failed' && canApprove ? `<button type="button" class="btn-primary store-act" data-act="retry">Try again</button>` : ''}
+        ${o.toCompany && ['submitted', 'shipped'].includes(o.status) && !o.receivedAt ? `<button type="button" class="btn-primary store-act" data-act="received">Mark received</button>` : ''}
+        ${o.toCompany && o.receivedAt && !o.pickedUpAt ? `<button type="button" class="store-act" data-act="unreceive" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer;">Undo received</button>` : ''}
+        ${['awaiting_payment', 'failed'].includes(o.status) && canApprove ? `<button type="button" class="store-act" data-act="cancel" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer;">Cancel order</button>` : ''}
+        <span class="status-msg store-st"></span></div></div>`;
+    const waiting = orders.filter(o => ['awaiting_approval', 'failed'].includes(o.status));
+    // Shipped to you: mark it received when it arrives; it stays here until he picks it up.
+    const arriving = orders.filter(o => !waiting.includes(o) && o.toCompany && ['submitted', 'shipped'].includes(o.status) && !o.pickedUpAt);
+    const recent = orders.filter(o => !waiting.includes(o) && !arriving.includes(o)).slice(0, 15);
+    box.innerHTML = `<div>
+      ${waiting.length ? waiting.map(row).join('') : '<p class="form-note" style="margin:6px 0 0;">Nothing waiting for approval.</p>'}
+      ${arriving.length ? `<div style="font-size:12px; font-weight:800; letter-spacing:.04em; color:var(--muted); text-transform:uppercase; margin-top:14px;">Pickup at the shop</div>${arriving.map(row).join('')}` : ''}
+      ${recent.length ? `<details style="margin-top:10px;"><summary style="cursor:pointer; font-size:13px; font-weight:700;">Recent orders (${recent.length})</summary>${recent.map(row).join('')}</details>` : ''}
+    </div>`;
+    box.querySelectorAll('.store-act').forEach(b => b.onclick = async () => {
+      const r0 = b.closest('.store-row'), id = r0.dataset.id, act = b.dataset.act, st = r0.querySelector('.store-st');
+      let body = {};
+      if(act === 'decline'){ const reason = prompt('Decline this order? Reason (they’ll see it):', ''); if(reason === null) return; body = { reason }; }
+      if(act === 'approve' && !confirm('Approve and send this order to Printful? Printful charges your card on file when it’s sent' + (r0.textContent.includes('card') ? ' (after the employee pays).' : '.'))) return;
+      if(act === 'cancel' && !confirm('Cancel this order?')) return;
+      b.disabled = true; st.textContent = 'Working…'; st.className = 'status-msg store-st';
+      try{
+        const r = await fetch(`${API_BASE}/api/admin/store/${encodeURIComponent(id)}/${act}`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body) });
+        const d2 = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(d2.error || 'Could not save.');
+        if(d2.status === 'failed') alert('Printful didn’t take the order: ' + (d2.error || 'unknown error'));
+        loadStoreOrdersPanel();
+      }catch(err){ st.textContent = err.message; st.className = 'status-msg err store-st'; b.disabled = false; }
+    });
+  }
+  window.loadStoreOrdersPanel = loadStoreOrdersPanel;
   window.refreshLoanBadge = async function(list){
     try{
       const loans = list || await window.dashboardApi.get(CREW_LOANS_KEY, []) || [];
@@ -15892,7 +16281,7 @@ window.openEmailDraft = function(o){
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:110px;">Commission</th>
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:110px;" title="Damage claim costs entered this week for jobs this person worked (shared across the crew on the claim, weighted by commission rate) -- taken off Commission, up to all of it">Damage Claim</th>
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:100px;" title="Materials pulled but not billed to the client, charged back to the employee from Underbilled Jobs (hover an amount for the details)">Cost Recovery</th>
-            <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:100px;" title="Short-term loan payments due this paycheck (set when the loan was approved, above). Hover an amount for the details.">Loan Repayment</th>
+            <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:100px;" title="Short-term loan payments due this paycheck (set when the loan was approved, above), plus Company Store orders paid by payroll deduction. Hover an amount for the details.">Loans &amp; Store</th>
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:100px;" title="Expenses approved in Manager Review this pay week -- reimbursements, not commission">Expenses</th>
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:100px;" title="Personal-vehicle mileage approved in Manager Review this pay week (miles x the rate locked in at approval)">Mileage</th>
             <th style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); width:110px;">Misc</th>
@@ -18875,6 +19264,7 @@ window.openEmailDraft = function(o){
     if(countEl) countEl.textContent = isAdmin ? '(3)' : '(2)';
     if(listEl) listEl.textContent = isAdmin ? 'ADP, Labor Cost, Extra Pay' : 'ADP, Labor Cost';
     if(isAdmin && window.refreshLoanBadge) window.refreshLoanBadge();
+    if(isAdmin && window.loadStoreOrdersPanel) window.loadStoreOrdersPanel();
   }
   applyExtraPayPermission();
   window.applyExtraPayPermission = applyExtraPayPermission;
@@ -22567,6 +22957,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     document.getElementById('appset_mileageRate').value = ((window.appSettings || {}).extraPay || {}).mileageRate || 0;
     document.getElementById('appset_serviceInterval').value = ((window.appSettings || {}).fleet || {}).serviceIntervalMiles || '';
     window.renderMileageRateNow && window.renderMileageRateNow();
+    window.renderStoreSettings && window.renderStoreSettings();
     renderFinancialMetricsSettings();
     const dp = (window.appSettings || {}).dotPhysical || {};
     document.getElementById('appset_dotProvName').value = dp.providerName || '';
@@ -22666,6 +23057,51 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
     const el = document.getElementById('appset_mileageRateNow');
     if(el) el.innerHTML = r > 0 ? `Employees see: <strong>reimbursed at $${r.toFixed(r * 100 % 1 ? 3 : 2)} per mile</strong>.` : 'Not set \u2014 employees aren\u2019t shown a rate.';
   };
+
+  // ---- Company Store settings (Configuration -> Pay) ----
+  window.renderStoreSettings = async () => {
+    const cs = (window.appSettings || {}).companyStore || {};
+    document.getElementById('appset_storeEnabled').checked = !!cs.enabled;
+    document.getElementById('appset_storePayrollMax').value = Number(cs.payrollMax) || 0;
+    document.getElementById('appset_storeAutoMax').value = Number(cs.autoApproveMax) || 0;
+    const sa = cs.shipAddress || {};
+    document.getElementById('appset_storeShipMode').value = cs.shipMode === 'all' ? 'all' : 'home';
+    [['Name', 'name'], ['1', 'address1'], ['2', 'address2'], ['City', 'city'], ['State', 'state'], ['Zip', 'zip'], ['Phone', 'phone']].forEach(([k, f]) => { document.getElementById('appset_storeShip' + k).value = sa[f] || (f === 'state' ? 'GA' : ''); });
+    window.storeShipBoxToggle();
+    const el = document.getElementById('appset_storeConn');
+    try{
+      const r = await fetch(`${API_BASE}/api/admin/store`, { headers: authHeaders() });
+      if(r.status === 403){ el.innerHTML = '<span style="color:var(--muted);">Only the Owner can manage the store.</span>'; return; }
+      const d = await r.json();
+      el.innerHTML = !d.connected ? '<span style="color:#9a6b16; font-weight:600;">Printful isn’t connected yet — add PRINTFUL_API_KEY (a Printful private token) in Render.</span>'
+        : d.catalogError ? `<span style="color:#b3261e;">Printful said: ${String(d.catalogError).replace(/</g, '&lt;')}</span>`
+        : `<span style="color:var(--brand-green-dark); font-weight:600;">✓ Printful connected · ${d.products} product${d.products === 1 ? '' : 's'} for sale</span>${d.squareReady ? '' : ' · <span style="color:#9a6b16;">Square isn’t connected, so card payments won’t work</span>'}`;
+    }catch(e){ el.textContent = ''; }
+  };
+  window.storeShipBoxToggle = () => { document.getElementById('appset_storeShipAllNote').style.display = document.getElementById('appset_storeShipMode').value === 'all' ? '' : 'none'; };
+  document.getElementById('appset_storeShipMode').addEventListener('change', window.storeShipBoxToggle);
+  document.getElementById('appset_storeSaveBtn').addEventListener('click', async () => {
+    const st = document.getElementById('appset_storeStatus');
+    const g = k => document.getElementById('appset_storeShip' + k).value.trim();
+    const shipMode = document.getElementById('appset_storeShipMode').value;
+    const shipAddress = { name: g('Name'), address1: g('1'), address2: g('2'), city: g('City'), state: g('State').toUpperCase(), zip: g('Zip'), phone: g('Phone') };
+    if(shipMode !== 'home' || Number(document.getElementById('appset_storePayrollMax').value) > 0 || shipAddress.address1){
+      const miss = !shipAddress.address1 ? 'street address' : !shipAddress.city ? 'city' : !/^[A-Z]{2}$/.test(shipAddress.state) ? '2-letter state' : !/^\d{5}(-\d{4})?$/.test(shipAddress.zip) ? '5-digit ZIP' : '';
+      if(miss){ st.textContent = `Enter the shipping ${miss}.`; st.className = 'status-msg err'; return; }
+    }
+    const companyStore = { enabled: document.getElementById('appset_storeEnabled').checked,
+      payrollMax: Math.max(0, Math.round(Number(document.getElementById('appset_storePayrollMax').value) || 0)),
+      autoApproveMax: Math.max(0, Math.round(Number(document.getElementById('appset_storeAutoMax').value) || 0)), shipMode, shipAddress };
+    st.textContent = 'Saving...'; st.className = 'status-msg';
+    try{
+      const r = await fetch(`${API_BASE}/api/admin/app-settings`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ settings: { companyStore } }) });
+      if(handleAuthFailure(r)) return;
+      const d = await r.json().catch(() => ({}));
+      if(!r.ok){ st.textContent = d.error || 'Could not save.'; st.className = 'status-msg err'; return; }
+      window.appSettings.companyStore = Object.assign({}, window.appSettings.companyStore, companyStore);
+      st.textContent = companyStore.enabled ? 'Saved — the store is open in the HUNK Portal.' : 'Saved — the store is closed.'; st.className = 'status-msg ok';
+    }catch(err){ st.textContent = 'Could not reach the server — check your connection.'; st.className = 'status-msg err'; }
+  });
   document.getElementById('appset_mileageRateSaveBtn').addEventListener('click', async ()=>{
     const statusEl = document.getElementById('appset_mileageRateStatus');
     const typed = Number(String(document.getElementById('appset_mileageRate').value).replace(/[^0-9.]/g, '')) || 0;
@@ -36029,7 +36465,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     if(!localStorage.getItem('henson_auth_token') || Date.now() - mgrBadgeCheckedAt < 120000) return;
     mgrBadgeCheckedAt = Date.now();
     try{ managerReviewItems = await window.dashboardApi.get(MANAGER_REVIEW_ITEMS_KEY, []) || managerReviewItems; }catch(err){}
-    await Promise.all([loadTimeOff(), loadExpenseClaims(), loadRoadTests(), loadNewHires(), loadDrivingSafety()].map(p => Promise.resolve(p).catch(() => {})));
+    await Promise.all([loadTimeOff(), loadExpenseClaims(), loadRoadTests(), loadNewHires(), loadDrivingSafety(), window.loadStoreOrdersPanel && window.loadStoreOrdersPanel()].map(p => Promise.resolve(p).catch(() => {})));
     updateManagerReviewTileBadge();
   };
   function updateManagerReviewTileBadge(){
@@ -36040,7 +36476,8 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       + (window.roadTestPendingCount || 0)
       + (window.newHirePendingCount || 0)
       + (window.timeOffPendingCount || 0)
-      + (window.motiveEventsPendingCount || 0);
+      + (window.motiveEventsPendingCount || 0)
+      + (window.storeAttentionCount || 0);
     const badge = document.getElementById('managerReviewTileBadge');
     const tile = document.getElementById('tile-managerreview');
     if(openCount > 0){
@@ -37109,7 +37546,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
 
   function mgrReviewSwitchTab(tab){
     mgrReviewCurrentTab = tab;
-    ['currentjobs','jobs','weighttickets','ccard','underbilled','truckconditions','drivingsafety','junkremoval','roadtests','timeoff','newhires','expenses','damageclaims','moving','greviews'].forEach(t => {
+    ['currentjobs','jobs','weighttickets','ccard','underbilled','truckconditions','drivingsafety','store','junkremoval','roadtests','timeoff','newhires','expenses','damageclaims','moving','greviews'].forEach(t => {
       const btn = document.getElementById(`mgrreview_tab_${t}`);
       const panel = document.getElementById(`mgrreview_panel_${t}`);
       const active = t === tab;
@@ -37127,6 +37564,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     if(tab === 'newhires') loadNewHires();
     if(tab === 'timeoff') loadTimeOff();
     if(tab === 'drivingsafety') loadDrivingSafety();
+    if(tab === 'store' && window.loadStoreOrdersPanel) window.loadStoreOrdersPanel();
   }
   // ---- Driving Safety (Motive) ----
   let dsData = null, dsRoster = [];

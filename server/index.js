@@ -108,6 +108,7 @@ const ALLOWED_KEYS = new Set([
   'weight-ticket-truck-drivers',
   'expense-claims',
   'crew-loans',                 // short-term loans requested in My Money (Owner only)
+  'company-store-orders',       // Company Store (Printful) orders from the HUNK Portal (Owner only)
   'time-off-requests',
   'damage-claim-crew-acks',
   'hiring-documents',
@@ -2427,6 +2428,319 @@ async function myLoans(personName) {
   });
 });
 
+// ============ Company Store (Printful) ============
+// Branded items are designed in Printful (Stores -> products); the HUNK
+// Portal lists them, and an employee orders for himself, shipped to his home.
+// He sees Printful's own cost: the item, shipping and tax, no markup.
+// Pay: by card (a Square payment link -- the order goes to Printful once
+// paid), or by payroll deduction up to the cap in Configuration -> Pay (the
+// cost comes off his next paycheck in Extra Pay's Loans & Store column).
+// Orders over the "no approval needed" amount wait for the Owner.
+// 'company-store-orders' (Owner only): [{ id, employeeName, role, createdAt,
+// items: [{ variantId, productName, name, size, color, qty, image }],
+// address, pay: card|payroll, costs: { subtotal, shipping, tax, total },
+// total, needsApproval, approvedAt, approvedBy, status, pay link fields,
+// printful: { id, status, shipments }, deduction: { week, amount } }].
+// status: awaiting_approval | awaiting_payment | submitted | shipped |
+// declined | canceled | failed.
+const STORE_ORDERS_KEY = 'company-store-orders';
+const STORE_ADDR_KEY = 'company-store-addresses';   // employee key -> last ship-to address
+const storeCfg = async () => Object.assign({ enabled: false, payrollMax: 0, autoApproveMax: 0, shipMode: 'home', shipAddress: {} }, (await getAppSettings()).companyStore || {});
+const storeShipsToCompany = (cfg, pay) => pay === 'payroll' || cfg.shipMode === 'all';
+const storePersonName = n => { const p = String(n || '').split(','); return p.length > 1 ? `${p[1].trim()} ${p[0].trim()}` : String(n || '').trim(); };
+const storeMoney = n => Math.round((Number(n) || 0) * 100) / 100;
+const printfulReady = () => !!process.env.PRINTFUL_API_KEY;
+async function printfulApi(path, opts) {
+  const key = process.env.PRINTFUL_API_KEY;
+  if (!key) throw new Error('Printful isn’t connected yet.');
+  const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  if (process.env.PRINTFUL_STORE_ID) headers['X-PF-Store-Id'] = process.env.PRINTFUL_STORE_ID;
+  const r = await fetch('https://api.printful.com' + path, { method: (opts && opts.method) || 'GET', headers, body: opts && opts.body ? JSON.stringify(opts.body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Printful: ' + ((d.error && d.error.message) || (typeof d.result === 'string' ? d.result : '') || ('HTTP ' + r.status)));
+  return d.result;
+}
+// Catalog: every product in the Printful store that isn't ignored, with the
+// variants still for sale. Cached 10 minutes.
+let storeCatalogCache = { at: 0, products: null, error: null };
+async function storeCatalog(force) {
+  if (!force && storeCatalogCache.products && Date.now() - storeCatalogCache.at < 10 * 60e3) return storeCatalogCache.products;
+  const list = await printfulApi('/store/products?limit=100');
+  const products = [];
+  for (const p of (Array.isArray(list) ? list : [])) {
+    if (!p || p.is_ignored) continue;
+    const d = await printfulApi('/store/products/' + p.id);
+    const variants = ((d && d.sync_variants) || [])
+      .filter(v => v && !v.is_ignored && v.synced !== false && !/discontinued|^out_of_stock/.test(String(v.availability_status || '')))
+      .map(v => {
+        const prev = (v.files || []).find(f => f.type === 'preview') || {};
+        return { id: v.id, name: v.name || '', size: v.size || '', color: v.color || '', image: prev.preview_url || (v.product && v.product.image) || p.thumbnail_url || '' };
+      });
+    if (variants.length) products.push({ id: p.id, name: p.name || 'Item', thumb: p.thumbnail_url || (variants[0] && variants[0].image) || '', variants });
+  }
+  storeCatalogCache = { at: Date.now(), products, error: null };
+  return products;
+}
+const storeVariant = (products, id) => { for (const p of products) { const v = p.variants.find(x => String(x.id) === String(id)); if (v) return { p, v }; } return null; };
+// A Printful recipient from the address the employee typed.
+function storeRecipient(a, name) {
+  return { name: String(a.name || name || '').slice(0, 80), company: String(a.company || '').slice(0, 80) || undefined, address1: String(a.address1 || '').slice(0, 120), address2: String(a.address2 || '').slice(0, 120) || undefined,
+    city: String(a.city || '').slice(0, 60), state_code: String(a.state || '').toUpperCase().slice(0, 2), country_code: 'US', zip: String(a.zip || '').slice(0, 10),
+    phone: String(a.phone || '').slice(0, 20) || undefined };
+}
+function storeAddressError(a) {
+  if (!a || String(a.name || '').trim().length < 2) return 'Enter the name to ship to.';
+  if (String(a.address1 || '').trim().length < 4) return 'Enter the street address.';
+  if (String(a.city || '').trim().length < 2) return 'Enter the city.';
+  if (!/^[A-Za-z]{2}$/.test(String(a.state || '').trim())) return 'Enter the 2-letter state (like GA).';
+  if (!/^\d{5}(-\d{4})?$/.test(String(a.zip || '').trim())) return 'Enter a 5-digit ZIP code.';
+  return null;
+}
+// Printful's own cost for a cart shipped to an address: items, shipping, tax.
+async function storeEstimate(items, address, name) {
+  const r = await printfulApi('/orders/estimate-costs', { method: 'POST', body: { recipient: storeRecipient(address, name), items: items.map(i => ({ sync_variant_id: Number(i.variantId), quantity: i.qty })) } });
+  const c = (r && r.costs) || {};
+  const total = storeMoney(c.total);
+  if (!(total > 0)) throw new Error('Printful couldn’t price this order — try again in a minute.');
+  return { subtotal: storeMoney(c.subtotal), shipping: storeMoney(c.shipping), tax: storeMoney(Number(c.tax || 0) + Number(c.vat || 0)), discount: storeMoney(c.discount), fees: storeMoney(Number(c.digitization || 0) + Number(c.additional_fee || 0) + Number(c.fulfillment_fee || 0)), total };
+}
+// Per-item cost (no shipping or tax), for the price on each product. Cached a day.
+const storeItemCost = {};
+async function storeItemCosts(product) {
+  const out = {}, todo = [];
+  product.variants.forEach(v => { const c = storeItemCost[v.id]; if (c && Date.now() - c.at < 864e5) out[v.id] = c.cost; else todo.push(v); });
+  const sample = { name: 'Price check', address1: '1 Broad St', city: 'Augusta', state: 'GA', zip: '30901' };
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(todo.slice(i, i + 4).map(async v => {
+      try { const e = await storeEstimate([{ variantId: v.id, qty: 1 }], sample, 'Price check'); storeItemCost[v.id] = { at: Date.now(), cost: e.subtotal }; out[v.id] = e.subtotal; } catch (err) { /* left unpriced */ }
+    }));
+  }
+  return out;
+}
+async function loadStoreOrders() { return JSON.parse(await redis.get(STORE_ORDERS_KEY) || '[]'); }
+async function saveStoreOrders(list) { await redis.set(STORE_ORDERS_KEY, JSON.stringify(list)); }
+// Square payment link for a card order. The money goes to the business's
+// Square account; the order is sent to Printful once Square shows it paid.
+async function storeCreatePayLink(o) {
+  const token = process.env.SQUARE_ACCESS_TOKEN, locationId = process.env.SQUARE_LOCATION_ID;
+  if (!token || !locationId) throw new Error('Card payments need Square connected on the server.');
+  const r = await fetch('https://connect.squareup.com/v2/online-checkout/payment-links', {
+    method: 'POST', headers: { 'Square-Version': '2026-07-15', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idempotency_key: o.id + '-link', description: `Company Store order for ${o.employeeName}`,
+      quick_pay: { name: `College Hunks Company Store — ${o.items.reduce((t, i) => t + i.qty, 0)} item(s)`, price_money: { amount: Math.round(o.total * 100), currency: 'USD' }, location_id: locationId },
+      payment_note: `Company Store ${o.id} — ${o.employeeName}` })
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.payment_link) throw new Error('Square: ' + (((d.errors || [])[0] || {}).detail || ('HTTP ' + r.status)));
+  o.payLink = { id: d.payment_link.id, url: d.payment_link.url, orderId: d.payment_link.order_id, at: new Date().toISOString() };
+}
+async function storeCheckPaid(o) {
+  const token = process.env.SQUARE_ACCESS_TOKEN;
+  if (!token || !o.payLink || !o.payLink.orderId) return false;
+  const r = await fetch('https://connect.squareup.com/v2/orders/' + encodeURIComponent(o.payLink.orderId), { headers: { 'Square-Version': '2026-07-15', Authorization: 'Bearer ' + token } });
+  if (!r.ok) return false;
+  const ord = ((await r.json().catch(() => ({}))) || {}).order || {};
+  const paid = (ord.tenders || []).length > 0 && ['OPEN', 'COMPLETED'].includes(ord.state);
+  if (paid) o.paidAt = o.paidAt || new Date().toISOString();
+  return paid;
+}
+// Moves an order along as far as it can go right now.
+async function storeAdvance(o) {
+  if (['declined', 'canceled', 'submitted', 'shipped'].includes(o.status)) return;
+  if (o.needsApproval && !o.approvedAt) { o.status = 'awaiting_approval'; return; }
+  if (o.pay === 'card' && !o.paidAt) {
+    if (!o.payLink) { try { await storeCreatePayLink(o); } catch (err) { o.status = 'failed'; o.error = err.message; return; } }
+    if (!(await storeCheckPaid(o).catch(() => false))) { o.status = 'awaiting_payment'; delete o.error; return; }
+  }
+  try {
+    const r = await printfulApi('/orders?confirm=true', { method: 'POST', body: { external_id: o.id, shipping: 'STANDARD', recipient: storeRecipient(o.address, o.employeeName),
+      items: o.items.map(i => ({ sync_variant_id: Number(i.variantId), quantity: i.qty })) } });
+    o.printful = { id: r && r.id, status: (r && r.status) || 'pending', shipments: [] };
+    o.submittedAt = new Date().toISOString(); o.status = 'submitted'; delete o.error;
+    if (r && r.costs && Number(r.costs.total) > 0) o.chargedTotal = storeMoney(r.costs.total);
+    if (o.pay === 'payroll') o.deduction = { week: payWeekStartOf(easternDateFromMs(Date.now())), amount: o.total };
+    console.log(`[store] ${o.id} sent to Printful for ${o.employeeName} (${o.pay})`);
+  } catch (err) { o.status = 'failed'; o.error = err.message; console.error(`[store] ${o.id} could not be sent to Printful:`, err.message); }
+}
+// Shipping updates from Printful (and payments from Square), for open orders.
+async function storeRefresh(list) {
+  let changed = false;
+  for (const o of list) {
+    if (o.status === 'awaiting_payment') { const before = o.status; await storeAdvance(o); if (o.status !== before) changed = true; continue; }
+    if (o.status !== 'submitted' || !o.printful) continue;
+    if (o.checkedAt && Date.now() - Date.parse(o.checkedAt) < 30 * 60e3) continue;
+    try {
+      const r = await printfulApi('/orders/@' + encodeURIComponent(o.id));
+      o.checkedAt = new Date().toISOString(); changed = true;
+      o.printful.status = r.status;
+      o.printful.shipments = (r.shipments || []).map(s => ({ carrier: s.carrier || '', service: s.service || '', tracking: s.tracking_number || '', url: s.tracking_url || '', shippedAt: s.shipped_at || s.ship_date || null }));
+      if (r.status === 'fulfilled') o.status = 'shipped';
+      if (r.status === 'canceled') { o.status = 'canceled'; o.canceledBy = 'Printful'; delete o.deduction; }
+    } catch (err) { /* try again later */ }
+  }
+  return changed;
+}
+async function storeRefreshAll() {
+  if (!printfulReady()) return;
+  try { const list = await loadStoreOrders(); if (await storeRefresh(list)) await saveStoreOrders(list); } catch (e) { console.error('Store refresh failed:', e.message); }
+}
+setInterval(storeRefreshAll, 10 * 60e3);
+// Shipped to the company: the Owner marks it received, then the employee
+// gets a pop-up in the HUNK Portal until he marks it picked up.
+const storeReadyForPickup = o => !!(o.toCompany && o.receivedAt && !o.pickedUpAt && !['canceled', 'declined'].includes(o.status));
+const storeOrderPublic = o => ({ id: o.id, createdAt: o.createdAt, items: o.items, address: o.toCompany ? null : o.address, toCompany: !!o.toCompany, receivedAt: o.receivedAt || null, pickedUpAt: o.pickedUpAt || null, pay: o.pay, costs: o.costs, total: o.total, status: o.status,
+  payUrl: o.status === 'awaiting_payment' && o.payLink ? o.payLink.url : null, paidAt: o.paidAt || null, declineReason: o.declineReason || '',
+  shipments: (o.printful && o.printful.shipments) || [], printfulStatus: (o.printful && o.printful.status) || null, deduction: o.deduction || null, error: o.status === 'failed' ? 'The office is looking into it.' : '' });
+
+[['/api/driver', requireDriverAuth, req => req.driverName, 'captain'],
+ ['/api/wingman', requireWingmanAuth, req => req.wingmanName, 'wingman']].forEach(([base, auth, who, role]) => {
+  app.get(base + '/store', auth, async (req, res) => {
+    try {
+      const cfg = await storeCfg();
+      if (!cfg.enabled || !printfulReady()) return res.json({ open: false });
+      const me = nameCoreKey(who(req));
+      const list = await loadStoreOrders();
+      const mine = list.filter(o => nameCoreKey(o.employeeName) === me);
+      // The home-screen tile only needs to know the store is open.
+      if (req.query.peek) return res.json({ open: true, toPay: mine.filter(o => o.status === 'awaiting_payment').length, toPickUp: mine.filter(storeReadyForPickup).map(storeOrderPublic) });
+      if (await storeRefresh(mine)) await saveStoreOrders(list);
+      let products = [], error = null;
+      try { products = await storeCatalog(); } catch (err) { error = 'The store couldn’t load right now — try again in a bit.'; console.error('Store catalog failed:', err.message); }
+      const addr = JSON.parse(await redis.get(STORE_ADDR_KEY) || '{}')[me] || null;
+      const sa = cfg.shipAddress || {};
+      res.json({ open: true, products, error, payrollMax: Number(cfg.payrollMax) || 0, address: addr,
+        shipMode: cfg.shipMode === 'all' ? 'all' : 'home', payrollReady: !storeAddressError(Object.assign({}, sa, { name: 'x x' })),
+        orders: mine.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 30).map(storeOrderPublic) });
+    } catch (err) { console.error('Store load failed:', err.message); res.status(500).json({ error: 'Could not load the store.' }); }
+  });
+  app.get(base + '/store/prices/:productId', auth, async (req, res) => {
+    try {
+      const p = (await storeCatalog()).find(x => String(x.id) === String(req.params.productId));
+      if (!p) return res.status(404).json({ error: 'Not found.' });
+      res.json({ prices: await storeItemCosts(p) });
+    } catch (err) { res.status(500).json({ error: 'Could not price this item.' }); }
+  });
+  // Exact total (items, shipping, tax) for the cart, before ordering.
+  const readCart = async (body, cfg, person) => {
+    const products = await storeCatalog();
+    const items = [];
+    for (const it of ((body && body.items) || []).slice(0, 20)) {
+      const hit = storeVariant(products, it.variantId), qty = Math.floor(Number(it.qty) || 0);
+      if (!hit || qty < 1 || qty > 20) return { error: 'An item in your cart isn’t available anymore.' };
+      items.push({ variantId: hit.v.id, productName: hit.p.name, name: hit.v.name, size: hit.v.size, color: hit.v.color, qty, image: hit.v.image || hit.p.thumb });
+    }
+    if (!items.length) return { error: 'Your cart is empty.' };
+    const pay = (body && body.pay) === 'payroll' ? 'payroll' : 'card';
+    // Shipped to the address in Configuration: addressed to the employee there.
+    const toCompany = storeShipsToCompany(cfg, pay);
+    const a = toCompany ? Object.assign({}, cfg.shipAddress || {}, { name: storePersonName(person), company: (cfg.shipAddress || {}).name || '' }) : ((body && body.address) || {});
+    const bad = storeAddressError(a);
+    if (bad) return { error: toCompany ? (pay === 'payroll' ? 'Paycheck orders aren\u2019t set up yet \u2014 pay by card, or let the office know.' : 'The store\u2019s shipping address isn\u2019t set up yet \u2014 let the office know.') : bad };
+    const address = { name: String(a.name).trim().slice(0, 80), company: String(a.company || '').trim().slice(0, 80), address1: String(a.address1).trim().slice(0, 120), address2: String(a.address2 || '').trim().slice(0, 120), city: String(a.city).trim().slice(0, 60), state: String(a.state).trim().toUpperCase(), zip: String(a.zip).trim(), phone: String(a.phone || '').trim().slice(0, 20) };
+    return { items, address, toCompany };
+  };
+  app.post(base + '/store/quote', auth, async (req, res) => {
+    try {
+      const cfg = await storeCfg();
+      if (!cfg.enabled || !printfulReady()) return res.status(400).json({ error: 'The store is closed.' });
+      const c = await readCart(req.body, cfg, who(req));
+      if (c.error) return res.status(400).json({ error: c.error });
+      const costs = await storeEstimate(c.items, c.address, who(req));
+      res.json({ costs, payrollMax: Number(cfg.payrollMax) || 0 });
+    } catch (err) { console.error('Store quote failed:', err.message); res.status(500).json({ error: /address|recipient|zip|state/i.test(err.message) ? 'Printful couldn’t ship to that address — check it and try again.' : 'Could not get a price — try again.' }); }
+  });
+  app.post(base + '/store/orders', auth, async (req, res) => {
+    try {
+      const cfg = await storeCfg();
+      if (!cfg.enabled || !printfulReady()) return res.status(400).json({ error: 'The store is closed.' });
+      const pay = (req.body || {}).pay === 'payroll' ? 'payroll' : 'card';
+      const c = await readCart(req.body, cfg, who(req));
+      if (c.error) return res.status(400).json({ error: c.error });
+      const costs = await storeEstimate(c.items, c.address, who(req));
+      const payrollMax = Number(cfg.payrollMax) || 0;
+      if (pay === 'payroll' && !(payrollMax > 0)) return res.status(400).json({ error: 'Payroll deduction isn’t available — pay by card.' });
+      if (pay === 'payroll' && costs.total > payrollMax) return res.status(400).json({ error: `Payroll deduction is for orders up to $${payrollMax.toFixed(2)}. This one is $${costs.total.toFixed(2)} — pay by card or take something out.` });
+      const name = who(req), me = nameCoreKey(name);
+      const list = await loadStoreOrders();
+      if (list.filter(o => nameCoreKey(o.employeeName) === me && ['awaiting_approval', 'awaiting_payment'].includes(o.status)).length >= 3) return res.status(400).json({ error: 'You have orders still waiting — finish or cancel those first.' });
+      const id = 'cs' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+      const autoMax = Number(cfg.autoApproveMax) || 0;
+      const o = { id, employeeName: String(name).slice(0, 100), role, createdAt: new Date().toISOString(), items: c.items, address: c.address, toCompany: !!c.toCompany, pay, costs, total: costs.total, needsApproval: !(costs.total <= autoMax), status: 'new' };
+      await storeAdvance(o);
+      list.push(o); await saveStoreOrders(list);
+      if (!c.toCompany) { const addrs = JSON.parse(await redis.get(STORE_ADDR_KEY) || '{}'); addrs[me] = c.address; await redis.set(STORE_ADDR_KEY, JSON.stringify(addrs)); }
+      console.log(`[store] ${name} ordered ${id} ($${o.total.toFixed(2)}, ${pay}) -> ${o.status}`);
+      res.json({ ok: true, order: storeOrderPublic(o) });
+    } catch (err) { console.error('Store order failed:', err.message); res.status(500).json({ error: 'Could not place the order — try again.' }); }
+  });
+  app.post(base + '/store/orders/:id/picked-up', auth, async (req, res) => {
+    try {
+      const list = await loadStoreOrders();
+      const o = list.find(x => x.id === req.params.id && nameCoreKey(x.employeeName) === nameCoreKey(who(req)));
+      if (!o || !storeReadyForPickup(o)) return res.status(400).json({ error: 'This order isn\u2019t waiting for pickup.' });
+      o.pickedUpAt = new Date().toISOString();
+      await saveStoreOrders(list);
+      console.log(`[store] ${o.employeeName} picked up ${o.id}`);
+      res.json({ ok: true });
+    } catch (err) { res.status(500).json({ error: 'Could not save.' }); }
+  });
+  app.post(base + '/store/orders/:id/cancel', auth, async (req, res) => {
+    try {
+      const list = await loadStoreOrders();
+      const o = list.find(x => x.id === req.params.id && nameCoreKey(x.employeeName) === nameCoreKey(who(req)));
+      if (!o || !['awaiting_approval', 'awaiting_payment', 'failed'].includes(o.status)) return res.status(400).json({ error: 'This order can’t be canceled anymore.' });
+      if (o.status === 'awaiting_payment' && (await storeCheckPaid(o).catch(() => false))) { await storeAdvance(o); await saveStoreOrders(list); return res.status(400).json({ error: 'This one is already paid, so it’s on its way to be made.' }); }
+      o.status = 'canceled'; o.canceledAt = new Date().toISOString(); o.canceledBy = 'employee';
+      await saveStoreOrders(list); res.json({ ok: true });
+    } catch (err) { res.status(500).json({ error: 'Could not cancel.' }); }
+  });
+});
+// Manager Review -> Company Store. Any admin sees the orders and marks
+// packages received; approving, declining, retrying and canceling (money)
+// are the Owner's.
+const storeIsOwner = async req => { const o = await ownerEmailSetting(); return !!o && o === String(req.userEmail || '').toLowerCase(); };
+app.get('/api/admin/store', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const list = await loadStoreOrders();
+    if (printfulReady() && await storeRefresh(list)) await saveStoreOrders(list);
+    let products = null, catalogError = null;
+    if (printfulReady()) { try { products = (await storeCatalog(req.query.refresh === '1')).length; } catch (err) { catalogError = err.message; } }
+    res.json({ canApprove: await storeIsOwner(req), connected: printfulReady(), squareReady: !!(process.env.SQUARE_ACCESS_TOKEN && process.env.SQUARE_LOCATION_ID), products, catalogError,
+      orders: list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200).map(o => Object.assign(storeOrderPublic(o), { address: o.address, employeeName: o.employeeName, receivedBy: o.receivedBy || '', needsApproval: !!o.needsApproval, approvedAt: o.approvedAt || null, approvedBy: o.approvedBy || '', submittedAt: o.submittedAt || null, chargedTotal: o.chargedTotal || null, adminError: o.error || '' })) });
+  } catch (err) { console.error('Store admin load failed:', err.message); res.status(500).json({ error: 'Could not load.' }); }
+});
+app.post('/api/admin/store/:id/:action', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { id, action } = req.params;
+    if (!['approve', 'decline', 'retry', 'cancel', 'received', 'unreceive'].includes(action)) return res.status(404).json({ error: 'Not found.' });
+    if (!['received', 'unreceive'].includes(action) && !(await storeIsOwner(req))) return res.status(403).json({ error: 'Only the Owner can do that.' });
+    const list = await loadStoreOrders(), o = list.find(x => x.id === id);
+    if (!o) return res.status(404).json({ error: 'Not found.' });
+    if (action === 'approve') {
+      if (o.status !== 'awaiting_approval') return res.status(400).json({ error: 'This order isn’t waiting for approval.' });
+      o.approvedAt = new Date().toISOString(); o.approvedBy = req.userEmail || '';
+      await storeAdvance(o);
+    } else if (action === 'decline') {
+      if (o.status !== 'awaiting_approval') return res.status(400).json({ error: 'This order isn’t waiting for approval.' });
+      o.status = 'declined'; o.declineReason = String((req.body || {}).reason || '').trim().slice(0, 300); o.declinedAt = new Date().toISOString();
+    } else if (action === 'received') {
+      if (!o.toCompany || !['submitted', 'shipped'].includes(o.status)) return res.status(400).json({ error: 'Only an order shipped to you can be marked received.' });
+      o.receivedAt = new Date().toISOString(); o.receivedBy = req.userEmail || '';
+    } else if (action === 'unreceive') {
+      if (o.pickedUpAt) return res.status(400).json({ error: 'It\u2019s already been picked up.' });
+      delete o.receivedAt; delete o.receivedBy;
+    } else if (action === 'retry') {
+      if (o.status !== 'failed') return res.status(400).json({ error: 'Only an order that failed can be retried.' });
+      o.status = 'new'; await storeAdvance(o);
+    } else {
+      if (!['awaiting_approval', 'awaiting_payment', 'failed'].includes(o.status)) return res.status(400).json({ error: 'Once it’s sent to Printful, cancel it in Printful.' });
+      o.status = 'canceled'; o.canceledAt = new Date().toISOString(); o.canceledBy = req.userEmail || 'office';
+    }
+    await saveStoreOrders(list);
+    res.json({ ok: true, status: o.status, error: o.error || '' });
+  } catch (err) { console.error('Store action failed:', err.message); res.status(500).json({ error: 'Could not save.' }); }
+});
+
 // ============ My Tips (HUNK Portal) ============
 // Each person's own tips for this pay week (Mon-Sun, by job date) and last
 // week, from the Tip Allocator -- split evenly among everyone allocated to
@@ -4499,6 +4813,19 @@ const DEFAULT_APP_SETTINGS = {
   // entered by the owner -- e.g. the IRS standard rate). 0 = not set yet.
   extraPay: {
     mileageRate: 0
+  },
+  // Company Store (Printful, in the HUNK Portal). payrollMax: the most an
+  // order paid by payroll deduction can be (0 = card only). autoApproveMax:
+  // orders up to this total go through without the Owner's approval.
+  companyStore: {
+    enabled: false,
+    payrollMax: 0,
+    autoApproveMax: 0,
+    // Payroll orders always ship to shipAddress and are picked up at the
+    // shop (so one can't go missing on a doorstep). Card orders: 'home' (the
+    // employee's address) or 'all' (to shipAddress, picked up the same way).
+    shipMode: 'home',
+    shipAddress: { name: '', address1: '', address2: '', city: '', state: 'GA', zip: '', phone: '' }
   },
   // Fleet Maintenance: miles between services (compared with the live
   // Motive odometer and the mileage at the last logged service).
@@ -8610,7 +8937,7 @@ async function isRequestingUserAdmin(req) {
 // Monthly Financials belongs to the Owner (Configuration -> Financials);
 // until an Owner is set, admins have it.
 // Extra Pay's own data (commission, misc, paid weeks) is the Owner's too.
-const OWNER_ONLY_KEYS = new Set(['monthly-financials', 'extra-pay-manual', 'crew-loans']);
+const OWNER_ONLY_KEYS = new Set(['monthly-financials', 'extra-pay-manual', 'crew-loans', 'company-store-orders']);
 async function canSeeFinancials(req) {
   const st = mergeAppSettings(JSON.parse(await redis.get(APP_SETTINGS_KEY) || 'null'));
   const owner = String((st.financials || {}).ownerEmail || '').toLowerCase();
@@ -10427,7 +10754,7 @@ app.get('/api/square-transactions', requireAuth, async (req, res) => {
     // Square's own dashboard only shows COMPLETED payments, so this keeps
     // this view consistent with what a manager sees there.
     const transactions = allPayments
-      .filter(p => p.status === 'COMPLETED')
+      .filter(p => p.status === 'COMPLETED' && !/^Company Store /.test(p.note || ''))   // employee store purchases aren't job revenue
       .map(p => {
         const note = p.note || '';
         const jobNumber = extractSquareJobNumber(p);
