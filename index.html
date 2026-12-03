@@ -13785,6 +13785,10 @@ window.openEmailDraft = function(o){
   // Compliance -> Service Interval, from the mileage at the last service.
   function fleetServiceDue(t){
     const interval = Number(((window.appSettings || {}).fleet || {}).serviceIntervalMiles) || 0;
+    // A newer service logged without mileage means the old mileage is no
+    // longer the last service -- miles can't be counted until it has one.
+    const newest = maintenanceLogs.filter(l => l.truckId === t.id).sort(fleetNewestFirst)[0];
+    if(newest && (newest.mileage === undefined || newest.mileage === null || newest.mileage === '')) return null;
     const last = Number(getLatestMileage(t.id)) || 0;
     const live = fleetMotiveMiles(t);
     if(!interval || !last || !live) return null;
@@ -13800,10 +13804,15 @@ window.openEmailDraft = function(o){
     const rank = { none: 0, ok: 1, warning: 2, overdue: 3 };
     return rank[byMiles.status] > rank[byDate] ? byMiles.status : byDate;
   }
+  // Newest service first; same-day entries by when they were logged.
+  function fleetNewestFirst(a, b){ return String(b.date || '').localeCompare(String(a.date || '')) || String(b.id || '').localeCompare(String(a.id || ''), undefined, { numeric: true }); }
   function getTruckDateStatus(truckId){
-    const logsForTruck = maintenanceLogs.filter(l => l.truckId === truckId && l.nextDue);
+    // The newest service decides. If it has no "next required" date, it
+    // still clears an older entry's due date -- the truck was just serviced.
+    const logsForTruck = maintenanceLogs.filter(l => l.truckId === truckId);
     if(logsForTruck.length === 0) return 'none';
-    const mostRecent = [...logsForTruck].sort((a,b)=> b.date.localeCompare(a.date))[0];
+    const mostRecent = [...logsForTruck].sort(fleetNewestFirst)[0];
+    if(!mostRecent.nextDue) return logsForTruck.some(l => l.nextDue) ? 'ok' : 'none';
     const today = todayStr();
     if(mostRecent.nextDue <= today) return 'overdue';
     // No date-based "Due Soon" -- that comes only from mileage (500 miles out).
@@ -13813,7 +13822,7 @@ window.openEmailDraft = function(o){
   function getLatestMileage(truckId){
     const logsWithMileage = maintenanceLogs.filter(l => l.truckId === truckId && l.mileage !== undefined && l.mileage !== null && l.mileage !== '');
     if(logsWithMileage.length === 0) return null;
-    const mostRecent = [...logsWithMileage].sort((a,b)=> b.date.localeCompare(a.date))[0];
+    const mostRecent = [...logsWithMileage].sort(fleetNewestFirst)[0];
     return mostRecent.mileage;
   }
 
@@ -14591,7 +14600,12 @@ window.openEmailDraft = function(o){
     const date = document.getElementById('m_date').value;
     const description = document.getElementById('m_description').value.trim();
     const nextDue = document.getElementById('m_nextDue').value;
-    const mileage = document.getElementById('m_mileage').value;
+    let mileage = document.getElementById('m_mileage').value;
+    // Mileage left blank on a service from the last few days: use the
+    // truck's current Motive odometer, so the mileage countdown restarts.
+    if(!mileage && date && (Date.now() - Date.parse(date + 'T12:00:00')) <= 3 * 864e5 && window.fleetMotiveMilesFor){
+      const live = window.fleetMotiveMilesFor(truckId); if(live) mileage = String(live);
+    }
     const invoiceFile = document.getElementById('m_invoice').files[0];
     if(!truckId){ statusEl.textContent = 'Add a truck to the inventory first.'; statusEl.className = 'status-msg err'; return; }
     if(!date){ statusEl.textContent = 'Pick the date of maintenance.'; statusEl.className = 'status-msg err'; return; }
