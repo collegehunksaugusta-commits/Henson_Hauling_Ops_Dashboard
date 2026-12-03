@@ -7506,6 +7506,47 @@ app.get('/api/admin/hiring/candidates/:id/completed-package', requireAuth, async
   } catch (err) { console.error('Completed package open failed:', err.message); res.status(500).json({ error: 'Could not build the package \u2014 ' + err.message }); }
 });
 
+// ============ Compliance -> Business: read a requirement's evidence ============
+// The office uploads the current document for an authorization (a UCR
+// receipt, a DPS certificate, an MCS-150 confirmation...). AI reads it and
+// returns the ID number, its dates and a short description, which replace
+// that row's Number, Next Renewal Due and Notes.
+const READ_COMPLIANCE_EVIDENCE_TOOL = {
+  name: 'compliance_evidence',
+  description: 'What this compliance document shows for the requirement it was uploaded under.',
+  input_schema: { type: 'object', properties: {
+    matchesRequirement: { type: 'boolean', description: 'True if this document is evidence for the named requirement (the same registration, certificate, filing or authority). False if it is clearly some other document.' },
+    documentType: { type: 'string', description: 'What the document is, in a few words (e.g. "UCR 2027 registration receipt", "MCS-150 filing confirmation").' },
+    number: { type: 'string', description: 'The registration / certificate / USDOT / MC / account number for this requirement as printed, or empty if none is shown.' },
+    issuedDate: { type: 'string', description: 'Date the document was issued, filed, paid or became effective, YYYY-MM-DD, or empty.' },
+    expirationDate: { type: 'string', description: 'Date it expires or the coverage period ends, YYYY-MM-DD, or empty if it does not expire.' },
+    nextDueDate: { type: 'string', description: 'The date the next renewal / refiling is due, YYYY-MM-DD. Use a renewal or due date printed on the document; otherwise the expiration date; otherwise work it out from the renewal cycle given and the issued date (e.g. a biennial MCS-150 filed 2025-02-18 is next due 2027-02-28). Empty if it never renews.' },
+    description: { type: 'string', description: 'One or two plain sentences for the Notes column: what this document confirms, the coverage period, and anything that still needs doing. No speculation.' },
+    confident: { type: 'boolean', description: 'False if the document is hard to read or the dates are uncertain.' }
+  }, required: ['matchesRequirement', 'documentType', 'number', 'issuedDate', 'expirationDate', 'nextDueDate', 'description', 'confident'] }
+};
+app.post('/api/admin/compliance/read-evidence', requireAuth, async (req, res) => {
+  try {
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) return res.status(500).json({ error: 'AI is not set up on the server.' });
+    const { file, requirement } = req.body || {};
+    const m = /^data:(image\/[a-zA-Z]+|application\/pdf);base64,(.+)$/.exec(file || '');
+    if (!m) return res.status(400).json({ error: 'Upload a PDF or a photo of the document.' });
+    const rq = requirement || {};
+    const content = [m[1] === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: m[2] } } : { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } },
+      { type: 'text', text: `This document was uploaded as evidence for a moving company's compliance requirement.\nRequirement: ${String(rq.name || '').slice(0, 200)}\nRenewal cycle: ${String(rq.cycle || '').slice(0, 200)}\nNumber on file: ${String(rq.number || '').slice(0, 60)}\nToday is ${easternDateFromMs(Date.now())}.\nRead the document and report what it shows for this requirement.` }];
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1200, tools: [READ_COMPLIANCE_EVIDENCE_TOOL], tool_choice: { type: 'tool', name: 'compliance_evidence' }, messages: [{ role: 'user', content }] }) });
+    if (!r.ok) { console.error('Compliance evidence read failed:', r.status, (await r.text().catch(() => '')).slice(0, 300)); return res.status(502).json({ error: 'Could not read that document — try a clearer copy.' }); }
+    const d = await r.json();
+    const out = ((d.content || []).find(b => b.type === 'tool_use') || {}).input;
+    if (!out) return res.status(502).json({ error: 'Could not read that document.' });
+    const day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : '';
+    res.json({ matchesRequirement: out.matchesRequirement !== false, documentType: String(out.documentType || '').slice(0, 120), number: String(out.number || '').slice(0, 60),
+      issuedDate: day(out.issuedDate), expirationDate: day(out.expirationDate), nextDueDate: day(out.nextDueDate), description: String(out.description || '').slice(0, 600), confident: out.confident !== false });
+  } catch (err) { console.error('Compliance evidence read failed:', err.message); res.status(500).json({ error: 'Could not read that document.' }); }
+});
+
 // ============ Hiring -> Interviews: read an Indeed screenshot / email ============
 // No Indeed API is available to individual employers, so the office uploads
 // a screenshot of Indeed's upcoming interviews, an interview confirmation

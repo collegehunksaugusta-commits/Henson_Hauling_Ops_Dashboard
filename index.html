@@ -10027,10 +10027,13 @@ window.openEmailDraft = function(o){
               <th style="text-align:left; padding:5px 3px; border-bottom:1px solid var(--line);">Next Renewal Due</th>
               <th style="text-align:left; padding:5px 3px; border-bottom:1px solid var(--line);">Renewal Link</th>
               <th style="text-align:left; padding:5px 3px; border-bottom:1px solid var(--line);">Notes</th>
+              <th style="text-align:left; padding:5px 3px; border-bottom:1px solid var(--line);" title="Upload the current document for each requirement. AI reads it and updates the Number, Next Renewal Due and Notes.">Evidence</th>
               <th style="padding:5px 3px; border-bottom:1px solid var(--line);"></th>
             </tr></thead>
             <tbody id="comp_authRows"></tbody>
           </table>
+          <input type="file" id="comp_authEvidenceInput" accept=".pdf,.jpg,.jpeg,.png,.heic" style="display:none;">
+          <p class="status-msg" id="comp_authEvidenceStatus" style="margin:8px 0 0;"></p>
           <button class="addweek-toggle" id="comp_addAuthToggle" style="margin-top:14px;">+ Add Authorization</button>
           <div id="comp_addAuthForm" class="panel" style="display:none; margin-top:12px;">
             <div class="form-grid">
@@ -17128,6 +17131,7 @@ window.openEmailDraft = function(o){
         <td style="padding:4px 3px; border-bottom:1px solid var(--line);"><input type="date" class="comp-auth-field" data-idx="${i}" data-field="dueDate" value="${a.dueDate||''}" style="padding:3px 4px; border:1px solid var(--line); border-radius:3px; font-size:11px;"></td>
         <td style="padding:4px 3px; border-bottom:1px solid var(--line);">${a.link ? `<a href="${a.link}" target="_blank" rel="noopener">Renew</a>` : ''}</td>
         <td style="padding:4px 3px; border-bottom:1px solid var(--line); font-size:11px; max-width:160px;">${fleetEsc(a.notes)}</td>
+        <td style="padding:4px 3px; border-bottom:1px solid var(--line); font-size:11px; min-width:120px;">${compAuthEvidenceCell(a, i)}</td>
         <td style="padding:4px 3px; border-bottom:1px solid var(--line); text-align:right;"><button type="button" class="comp-auth-delete" data-idx="${i}" style="background:#fff; border:1px solid var(--line); color:#b3261e; font-size:11px; padding:3px 7px; border-radius:4px; cursor:pointer;">Remove</button></td>
       </tr>`).join('');
 
@@ -17145,6 +17149,9 @@ window.openEmailDraft = function(o){
       await saveCompAuthorizations();
       if(field === 'dueDate') updateComplianceTileBadge();
     }));
+    tbody.querySelectorAll('.comp-auth-upload').forEach(b => b.addEventListener('click', () => { compAuthUploadIdx = Number(b.dataset.idx); const inp = document.getElementById('comp_authEvidenceInput'); inp.value = ''; inp.click(); }));
+    tbody.querySelectorAll('.comp-auth-view').forEach(b => b.addEventListener('click', () => compAuthViewEvidence(b.dataset.key, b.dataset.name)));
+    tbody.querySelectorAll('.comp-auth-history').forEach(b => b.addEventListener('click', () => { const a = compAuthorizations[Number(b.dataset.idx)]; const box = b.nextElementSibling; box.style.display = box.style.display === 'block' ? 'none' : 'block'; }));
     tbody.querySelectorAll('.comp-auth-delete').forEach(btn => btn.addEventListener('click', async (e)=>{
       const idx = parseInt(e.target.dataset.idx, 10);
       if(!confirm(`Remove "${compAuthorizations[idx].name}"?`)) return;
@@ -17155,6 +17162,59 @@ window.openEmailDraft = function(o){
     }));
   }
 
+
+  // ---- Business: evidence documents for each requirement ----
+  // Upload the current document; AI reads it and the row's Number, Next
+  // Renewal Due and Notes are updated from it. Every upload is kept (newest
+  // first) under compliance-doc-auth-<id>-<time>.
+  let compAuthUploadIdx = null;
+  const compAuthFmtDay = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', year: '2-digit' }) : '';
+  function compAuthEvidenceCell(a, i){
+    const ev = Array.isArray(a.evidence) ? a.evidence : [], cur = ev[0];
+    const btn = (cls, label, extra) => `<button type="button" class="${cls}" ${extra || ''} style="background:#fff; border:1px solid var(--line); font-size:11px; padding:3px 7px; border-radius:4px; cursor:pointer; margin:1px 0;">${label}</button>`;
+    if(!cur) return btn('comp-auth-upload', '📎 Upload', `data-idx="${i}"`);
+    const old = ev.slice(1);
+    return `<div><a href="#" class="comp-auth-view" data-key="${fleetEsc(cur.key)}" data-name="${fleetEsc(cur.fileName)}" onclick="return false;" title="${fleetEsc(cur.fileName)}">📄 ${fleetEsc(cur.documentType || 'View')}</a></div>
+      ${cur.issuedDate ? `<div style="color:var(--muted);">Issued ${compAuthFmtDay(cur.issuedDate)}</div>` : ''}${cur.expirationDate ? `<div style="color:var(--muted);">Expires ${compAuthFmtDay(cur.expirationDate)}</div>` : ''}
+      ${btn('comp-auth-upload', 'Upload newer', `data-idx="${i}"`)}
+      ${old.length ? `<div><a href="#" class="comp-auth-history" data-idx="${i}" onclick="return false;" style="color:var(--muted);">Older (${old.length})</a><div style="display:none;">${old.map(o => `<div><a href="#" class="comp-auth-view" data-key="${fleetEsc(o.key)}" data-name="${fleetEsc(o.fileName)}" onclick="return false;">${fleetEsc(o.documentType || o.fileName)}</a> <span style="color:var(--muted);">${compAuthFmtDay((o.uploadedAt || '').slice(0, 10))}</span></div>`).join('')}</div></div>` : ''}`;
+  }
+  async function compAuthViewEvidence(key, name){
+    try{
+      const rec = await window.dashboardApi.get(key, null);
+      if(!rec || !rec.dataUri){ alert('Could not find that document.'); return; }
+      const isPdf = rec.dataUri.startsWith('data:application/pdf');
+      window.showPhotoModal(isPdf ? fleetDataUriToBlobUrl(rec.dataUri) : rec.dataUri, { isPdf, title: name || rec.fileName || '' });
+    }catch(err){ alert('Could not open it — check your connection.'); }
+  }
+  document.getElementById('comp_authEvidenceInput').addEventListener('change', async e => {
+    const file = e.target.files[0], a = compAuthorizations[compAuthUploadIdx], st = document.getElementById('comp_authEvidenceStatus');
+    if(!file || !a) return;
+    if(file.size > 10 * 1024 * 1024){ st.textContent = 'That file is over 10MB — please use a smaller file.'; st.className = 'status-msg err'; return; }
+    st.textContent = `Reading the document for “${a.name}”…`; st.className = 'status-msg';
+    try{
+      const compressed = await window.compressUploadedFile(file);
+      const r = await fetch(`${API_BASE}/api/admin/compliance/read-evidence`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({ file: compressed.dataUri, requirement: { name: a.name, cycle: a.cycle, number: a.number } }) });
+      if(handleAuthFailure(r)) return;
+      const d = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(d.error || 'Could not read that document.');
+      if(!d.matchesRequirement && !confirm(`This looks like “${d.documentType || 'a different document'}”, not evidence for “${a.name}”.\n\nUse it for this row anyway?`)){ st.textContent = 'Not saved.'; st.className = 'status-msg'; return; }
+      const uploadedAt = new Date().toISOString(), key = `compliance-doc-auth-${a.id}-${Date.now()}`;
+      const ok = await window.dashboardApi.set(key, { dataUri: compressed.dataUri, fileName: file.name, uploadedAt });
+      if(!ok) throw new Error('Could not save the file — check your connection.');
+      const before = { number: a.number, dueDate: a.dueDate, notes: a.notes };
+      const changed = [];
+      if(d.number && d.number !== a.number){ a.number = d.number; changed.push('number'); }
+      if(d.nextDueDate && d.nextDueDate !== a.dueDate){ a.dueDate = d.nextDueDate; changed.push('next renewal due ' + compAuthFmtDay(d.nextDueDate)); }
+      if(d.description){ a.notes = d.description; changed.push('notes'); }
+      a.evidence = [{ key, fileName: file.name, uploadedAt, documentType: d.documentType, issuedDate: d.issuedDate, expirationDate: d.expirationDate, before }].concat(Array.isArray(a.evidence) ? a.evidence : []);
+      const saved = await saveCompAuthorizations();
+      renderCompAuthTable(); updateComplianceTileBadge();
+      st.textContent = saved ? `✓ Saved ${file.name} for “${a.name}”${changed.length ? ' — updated ' + changed.join(', ') : ''}.${d.confident ? '' : ' The document was hard to read — double-check the dates.'}` : 'The file was saved, but the row didn’t — check your connection.';
+      st.className = saved ? (d.confident ? 'status-msg ok' : 'status-msg err') : 'status-msg err';
+    }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
+  });
   document.getElementById('comp_addAuthToggle').addEventListener('click', ()=>{
     const f = document.getElementById('comp_addAuthForm');
     f.style.display = f.style.display === 'block' ? 'none' : 'block';
