@@ -8520,8 +8520,7 @@ window.openEmailDraft = function(o){
         </div>
 
         <div id="pwBatch_excludedWrap" style="display:none; margin-top:20px;">
-          <h4 style="margin-bottom:6px;">Excluded &mdash; Estimates (no paperwork needed yet)</h4>
-          <p class="form-note">These were found in the uploaded files but skipped, since an estimate isn't a booked job yet.</p>
+          <h4 style="margin-bottom:6px;">Estimates &mdash; no work package</h4>
           <div id="pwBatch_excludedRows"></div>
         </div>
 
@@ -27284,8 +27283,9 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
         const d = estimateDocs[i];
         const dist = estimateDistances[i];
         const isLongDistance = !!(dist && dist.ok && dist.estimatedDrivingMiles > 50);
-        let reason = 'Estimate';
+        let reason = 'Estimate', kind = 'local';
         if(isLongDistance){
+          kind = 'ld';
           await autoSaveLongDistanceDraft({
             jobNumber: d.jobNumber || '',
             clientName: d.clientName || '',
@@ -27298,8 +27298,10 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
           });
           reason = `Estimate \u2014 ~${dist.estimatedDrivingMiles} mi${dist.approximate ? ' (approximate)' : ''}, pre-filled on the Long Distance Estimates tile`;
         } else if(!d.originAddress || !d.destAddress){
+          kind = 'check';
           reason = `Estimate \u2014 couldn\u2019t check the distance (${!d.destAddress ? 'no destination' : 'no origin'} read from the work order)`;
         } else if(!(dist && dist.ok)){
+          kind = 'check';
           reason = `Estimate \u2014 couldn\u2019t check the distance (${d.originAddress} \u2192 ${d.destAddress}); if it\u2019s over 50 miles, start it on the Long Distance Estimates tile`;
         } else {
           reason = `Estimate \u2014 ~${dist.estimatedDrivingMiles} mi (local)`;
@@ -27308,7 +27310,7 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
           jobNumber: d.jobNumber || '(no job # read)',
           clientName: d.clientName || '(no client name read)',
           thumbnail: (pwBatchPastedImages[d.fileIndex] && pwBatchPastedImages[d.fileIndex].allPageDataUris[d.firstPageIndex]) || null,
-          reason, sourceDoc: d, dist
+          reason, kind, sourceDoc: d, dist
         });
       }
       const junkRemovalRecords = await createJunkRemovalJobsFromExcluded(junkDocs);
@@ -27455,12 +27457,21 @@ An AI coding assistant (such as Claude) can rebuild an equivalent system given: 
       return;
     }
     wrap.style.display = 'block';
-    container.innerHTML = pwBatchExcluded.map((x, i) => `
-      <div style="display:flex; gap:10px; align-items:center; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px;">
-        ${x.thumbnail ? `<img class="pwBatch-excluded-thumb" data-index="${i}" src="${x.thumbnail}" style="width:44px; height:44px; object-fit:cover; border-radius:4px; cursor:pointer; flex-shrink:0;">` : ''}
+    // Estimates only matter here if they're long distance (sent to the Long
+    // Distance Estimates tile) or their distance couldn't be checked. Local
+    // ones collapse to one line; the "booked job" fix stays inside it.
+    const item = (x, i) => `
+      <div style="display:flex; gap:10px; align-items:center; border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:6px;">
+        ${x.thumbnail ? `<img class="pwBatch-excluded-thumb" data-index="${i}" src="${x.thumbnail}" style="width:40px; height:40px; object-fit:cover; border-radius:4px; cursor:pointer; flex-shrink:0;">` : ''}
         <div style="flex:1;"><strong>${pwBatchEsc(x.jobNumber)}</strong> \u2014 ${pwBatchEsc(x.clientName)} <span class="form-note" style="margin:0;">${pwBatchEsc(x.reason)}</span></div>
-        ${x.sourceDoc ? `<button type="button" class="btn-secondary pwBatch-estimate-promote" data-index="${i}" style="flex-shrink:0;" title="The reader took this for an estimate, but it\u2019s a booked job">It\u2019s Booked \u2014 Add to Review</button>` : ''}
-      </div>`).join('');
+        ${x.sourceDoc ? `<button type="button" class="pwBatch-estimate-promote" data-index="${i}" style="flex-shrink:0; background:none; border:none; color:var(--muted); text-decoration:underline; font-size:12px; cursor:pointer;" title="Only if the reader got it wrong and this is a booked job">This is a booked job (not an estimate)</button>` : ''}
+      </div>`;
+    const idx = pwBatchExcluded.map((x, i) => i);
+    const ld = idx.filter(i => pwBatchExcluded[i].kind === 'ld'), chk = idx.filter(i => pwBatchExcluded[i].kind === 'check'), loc = idx.filter(i => !['ld', 'check'].includes(pwBatchExcluded[i].kind));
+    container.innerHTML = (ld.length ? `<div style="font-weight:700; font-size:14px; margin:4px 0 6px; color:var(--brand-green-dark);">\u2713 Sent to Long Distance Estimates: ${ld.map(i => `${pwBatchEsc(pwBatchExcluded[i].clientName)} (~${pwBatchExcluded[i].dist.estimatedDrivingMiles} mi)`).join(', ')}</div>` : '')
+      + (chk.length ? `<div style="font-weight:700; font-size:14px; margin:8px 0 6px; color:#a35a00;">Couldn\u2019t check the distance \u2014 if any of these is over 50 miles, start it on the Long Distance Estimates tile:</div>${chk.map(i => item(pwBatchExcluded[i], i)).join('')}` : '')
+      + (loc.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer; font-size:14px;">${loc.length} local estimate${loc.length === 1 ? '' : 's'} skipped \u2014 nothing to do</summary><div style="margin-top:6px;">${loc.map(i => item(pwBatchExcluded[i], i)).join('')}</div></details>` : '')
+      + (ld.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer; font-size:13px; color:var(--muted);">Long distance estimate details</summary><div style="margin-top:6px;">${ld.map(i => item(pwBatchExcluded[i], i)).join('')}</div></details>` : '');
     container.querySelectorAll('.pwBatch-excluded-thumb').forEach(img => img.addEventListener('click', (e)=>{
       const x = pwBatchExcluded[parseInt(e.currentTarget.dataset.index, 10)];
       if(x && x.thumbnail) window.showPhotoModal(x.thumbnail);
