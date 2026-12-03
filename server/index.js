@@ -3933,8 +3933,12 @@ async function crewDrivingView(name) {
   });
 });
 
-function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsManagerNames, activeDriverNames, travelLineCheckStartDate) {
+function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsManagerNames, activeDriverNames, travelLineCheckStartDate, detail) {
   const todayStr = new Date().toISOString().slice(0, 10);
+  // detail (optional, for the drill-down): filled with the jobs / days /
+  // records behind each Captain's category score -- ok true (counted good),
+  // false (counted against him) or null (not counted yet).
+  const D = (cat, captain, row) => { if (!detail || !captain) return; const c = detail[captain] = detail[captain] || {}; (c[cat] = c[cat] || []).push(row); };
   const { archive, ptiRecords, eodRecords, uploads, attendanceRecords, movingReports, materialsCheckouts, materialsItems, managerReviewItems, junkRemovalJobs, captainRatings } = data;
   const nowMs = Date.now();
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -3995,9 +3999,12 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   const paperworkWindowMs = (Number(data.paperworkCloseoutWindowDays) || 4) * DAY_MS;
   monthJobs.forEach(j => {
     const upload = uploadsByJob[j.jobNumber];
-    if (upload && upload.satisfaction === 'angry') return;
+    const pRow = extra => D('completedPaperwork', j.captainName, Object.assign({ date: j.assignmentDate, jobNumber: j.jobNumber, client: j.clientName || '' }, extra));
+    if (upload && upload.satisfaction === 'angry') { pRow({ ok: null, note: 'Not counted \u2014 unhappy customer, no email sent' }); return; }
     const complete = !!(upload && upload.emailSentAt && upload.invoiceUploadedAt && (Number(upload.invoiceBalanceDue) < 1 || upload.balanceDueOverridden));
-    if (!complete && (nowMs - Date.parse(j.assignmentDate + 'T00:00:00Z')) <= paperworkWindowMs) return;
+    const missing = !upload ? ['paperwork not uploaded'] : [!upload.emailSentAt && 'customer email not sent', !upload.invoiceUploadedAt && 'invoice not uploaded', upload.invoiceUploadedAt && !(Number(upload.invoiceBalanceDue) < 1 || upload.balanceDueOverridden) && `balance due $${Number(upload.invoiceBalanceDue || 0).toFixed(2)}`].filter(Boolean);
+    if (!complete && (nowMs - Date.parse(j.assignmentDate + 'T00:00:00Z')) <= paperworkWindowMs) { pRow({ ok: null, note: 'Not due yet \u2014 still inside the close-out window (' + missing.join(', ') + ')' }); return; }
+    pRow({ ok: complete, note: complete ? 'Uploaded, emailed and invoice reconciled' : missing.join(', ') });
     if (!paperworkByCaptain[j.captainName]) paperworkByCaptain[j.captainName] = { complete: 0, total: 0 };
     paperworkByCaptain[j.captainName].total++;
     if (complete) paperworkByCaptain[j.captainName].complete++;
@@ -4017,8 +4024,9 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   (attendanceRecords || []).filter(r => r.employeeName && r.date && r.date >= rangeStart && r.date < rangeEnd)
     .forEach(r => {
       const matchedCaptain = captainByNormalizedKey[nameDedupKey(r.employeeName)];
-      if (matchedCaptain) attendanceByCaptain[matchedCaptain] = 0;
+      if (matchedCaptain) { attendanceByCaptain[matchedCaptain] = 0; D('attendance', matchedCaptain, { date: r.date, ok: false, note: [r.type, r.notes].filter(Boolean).join(' \u2014 ') || 'Attendance record' }); }
     });
+  captainsThisMonth.forEach(c => { if (attendanceByCaptain[c] === 100) D('attendance', c, { ok: true, note: 'No unexcused tardy or absence this week' }); });
 
   // ---- 3. Pre-Trip + End of Day Inspection Completion -- a day only
   // counts as compliant if BOTH are on file for that Captain that day.
@@ -4048,6 +4056,11 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
     // already complete -- so an evening job still waiting on its End of
     // Day doesn't show as a miss.
     const dueDays = days.filter(day => isCompliant(day) || nowMs >= Date.parse(day + 'T00:00:00Z') + DAY_MS + 10 * 60 * 60 * 1000);
+    days.sort().forEach(day => {
+      const pti = ptiRecords.some(p => nameDedupKey(p.driverName) === captainKey && p.date === day);
+      const eod = eodRecords.some(e => nameDedupKey(e.driverName) === captainKey && eodCoversDay(e, day));
+      D('ptiEod', captain, { date: day, ok: dueDays.includes(day) ? (pti && eod) : null, note: dueDays.includes(day) ? (pti && eod ? 'Pre-Trip and End of Day both on file' : [!pti && 'no Pre-Trip', !eod && 'no End of Day'].filter(Boolean).join(', ')) : 'Not due yet' });
+    });
     if (dueDays.length === 0) return;
     const compliant = dueDays.filter(isCompliant).length;
     ptiEodByCaptain[captain] = { pct: (compliant / dueDays.length) * 100 };
@@ -4060,9 +4073,9 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
     if (!moveJobsByCaptain[j.captainName]) moveJobsByCaptain[j.captainName] = { withPhoto: 0, total: 0 };
     moveJobsByCaptain[j.captainName].total++;
     const report = (movingReports || []).find(r => r.jobNumber === j.jobNumber);
-    if (report && Array.isArray(report.preExistingPhotoKeys) && report.preExistingPhotoKeys.length > 0) {
-      moveJobsByCaptain[j.captainName].withPhoto++;
-    }
+    const hasPhoto = !!(report && Array.isArray(report.preExistingPhotoKeys) && report.preExistingPhotoKeys.length > 0);
+    if (hasPhoto) moveJobsByCaptain[j.captainName].withPhoto++;
+    D('movePhoto', j.captainName, { date: j.assignmentDate, jobNumber: j.jobNumber, client: j.clientName || '', ok: hasPhoto, note: hasPhoto ? `${report.preExistingPhotoKeys.length} pre-existing damage photo${report.preExistingPhotoKeys.length === 1 ? '' : 's'}` : 'No pre-existing damage photos' });
   });
 
   // ---- 5. Underbilled Jobs -- "% of applicable jobs that are NOT
@@ -4106,12 +4119,27 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
     return 'good';
   };
   const underbilledByCaptain = {};
-  const tallyUnderbilled = (rawCaptainName, verdict) => {
-    if (verdict === 'pending' || !rawCaptainName) return;
+  const underbilledNote = (jobNumber, verdict) => {
+    const items = underbilledItemsByJob[jobNumber] || [];
+    const src = i => ({ materials: 'materials not billed', 'travel-line': 'travel line missing from invoice', 'junk-removal': 'junk removal billed under the quoted price' })[i.source] || 'underbilled';
+    if (verdict === 'good') return items.length ? 'Flagged, but the Manager passed it' : 'Billed correctly \u2014 nothing flagged';
+    if (verdict === 'pending') return 'Not counted yet \u2014 waiting on Manager Review (' + items.filter(i => !i.reviewedAt).map(src).join(', ') + ')';
+    return items.filter(i => i.reviewedAt && i.outcome === 'fail').map(i => {
+      let t = src(i);
+      if (i.source === 'materials' && Array.isArray(i.items) && i.items.length) t += ': ' + i.items.map(x => [x.name || x.itemName, x.missing != null ? '(' + x.missing + ' short)' : ''].filter(Boolean).join(' ')).join(', ');
+      if (i.source === 'junk-removal' && i.shortfall) t += ` (short $${Number(i.shortfall).toFixed(2)})`;
+      if (i.failReason) t += ' \u2014 ' + i.failReason;
+      return t;
+    }).join('; ');
+  };
+  const tallyUnderbilled = (rawCaptainName, verdict, job) => {
+    if (!rawCaptainName) return;
     if (opsManagerKeys.has(nameDedupKey(rawCaptainName))) return;
     if (activeDriverKeys !== null && !activeDriverKeys.has(nameDedupKey(rawCaptainName))) return;
     const captainKey = nameDedupKey(rawCaptainName);
     const captainName = canonicalNameByKey[captainKey] || rawCaptainName;
+    if (job) D('underbilled', captainName, { date: job.assignmentDate, jobNumber: job.jobNumber, client: job.clientName || '', ok: verdict === 'pending' ? null : verdict === 'good', note: underbilledNote(job.jobNumber, verdict) });
+    if (verdict === 'pending') return;
     if (!underbilledByCaptain[captainName]) underbilledByCaptain[captainName] = { ok: 0, total: 0 };
     underbilledByCaptain[captainName].total++;
     if (verdict === 'good') underbilledByCaptain[captainName].ok++;
@@ -4125,7 +4153,7 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
       (!travelLineCheckStartDate || j.assignmentDate >= travelLineCheckStartDate) &&
       invoicedJobNumbers.has(j.jobNumber);
     if (!hasMaterialsCheckedOut && !needsTravelLine) return; // not applicable either way
-    tallyUnderbilled(j.captainName, underbilledVerdict(j.jobNumber));
+    tallyUnderbilled(j.captainName, underbilledVerdict(j.jobNumber), j);
   });
   // Junk Removal jobs live in their own storage key, separate from the
   // main job archive, so they need their own pass over the same range
@@ -4134,7 +4162,7 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
     if (!j.jobNumber || !j.captainName || !j.assignmentDate) return;
     if (!(Number(j.invoiceTotal) > 0)) return; // not yet invoiced -- not applicable yet
     if (j.assignmentDate < rangeStart || j.assignmentDate >= rangeEnd) return;
-    tallyUnderbilled(j.captainName, underbilledVerdict(j.jobNumber));
+    tallyUnderbilled(j.captainName, underbilledVerdict(j.jobNumber), j);
   });
 
   // ---- 6. Truck Conditions -- "% of EOD inspections that are NOT
@@ -4156,10 +4184,13 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
     if (activeDriverKeys !== null && !activeDriverKeys.has(nameDedupKey(e.driverName))) return;
 
     const item = truckConditionItemByEodId[e.id];
-    if (item && !item.reviewedAt) return; // flagged, still awaiting review -- excluded, not yet due
-
     const captainKey = nameDedupKey(e.driverName);
     const captainName = canonicalNameByKey[captainKey] || e.driverName;
+    const issues = item ? (Array.isArray(item.visionIssues) && item.visionIssues.length ? item.visionIssues.map(x => typeof x === 'string' ? x : (x.issue || x.description || x.text || '')).filter(Boolean).join('; ') : (item.visionSummary || '')) : '';
+    const tRow = (ok, note) => D('truckConditions', captainName, { date: e.date, truck: e.truckNickname || e.truckName || e.truckId || '', ok, note });
+    if (item && !item.reviewedAt) { tRow(null, 'Not counted yet \u2014 flagged, waiting on Manager Review' + (issues ? ': ' + issues : '')); return; } // flagged, still awaiting review -- excluded, not yet due
+    const failed = !!(item && item.reviewedAt && item.outcome === 'fail');
+    tRow(!failed, failed ? (issues || 'Manager marked the truck condition Fail') + (item.failReason ? ' \u2014 ' + item.failReason : '') : item ? 'Flagged, but the Manager passed it' : 'End of Day truck condition OK');
     if (!truckConditionsByCaptain[captainName]) truckConditionsByCaptain[captainName] = { ok: 0, total: 0 };
     truckConditionsByCaptain[captainName].total++;
     const isBad = !!(item && item.reviewedAt && item.outcome === 'fail');
@@ -4182,6 +4213,8 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
       captainReviewsByCaptain[captainName].total++;
       if (a.answer === true) captainReviewsByCaptain[captainName].yes++;
     });
+    const noes = r.answers.filter(a => a.answer !== true).map(a => a.question || 'a question');
+    D('captainReviews', captainName, { date: r.date, by: r.wingmanName || '', ok: noes.length === 0, yes: r.answers.length - noes.length, total: r.answers.length, note: noes.length ? 'Answered No: ' + noes.join('; ') : 'All Yes' });
   });
 
   // ---- 8. Driving Safety -- share of the days a Captain drove with no
@@ -4191,9 +4224,12 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   if (data.drivingDays) {
     const unsafe = {};
     const waiting = {};
+    const eventsByDay = {};
     (data.safetyEvents || []).forEach(e => { if (!e.driver || e.date < rangeStart || e.date >= rangeEnd) return;
       const bucket = e.counts ? unsafe : e.pending ? waiting : null; if (!bucket) return;
+      (eventsByDay[nameDedupKey(e.driver) + '|' + e.date] = eventsByDay[nameDedupKey(e.driver) + '|' + e.date] || []).push(e);
       (bucket[nameDedupKey(e.driver)] = bucket[nameDedupKey(e.driver)] || new Set()).add(e.date); });
+    const evText = e => [e.label || e.type, e.type === 'speeding' && e.overMph != null ? `${Math.round(e.overMph)} over` : '', e.at ? new Date(e.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '', e.truckName ? 'in ' + e.truckName : ''].filter(Boolean).join(' ');
     Object.keys(data.drivingDays).forEach(name => {
       const key = nameDedupKey(name);
       if (opsManagerKeys.has(key)) return;
@@ -4203,7 +4239,9 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
       const captainName = canonicalNameByKey[key] || name;
       const e = drivingSafetyByCaptain[captainName] = drivingSafetyByCaptain[captainName] || { safe: 0, total: 0, days: new Set() };
       days.forEach(d => { if (e.days.has(d)) return; const bad = unsafe[key] && unsafe[key].has(d);
-        if (!bad && waiting[key] && waiting[key].has(d)) return;
+        const evs = eventsByDay[key + '|' + d] || [];
+        if (!bad && waiting[key] && waiting[key].has(d)) { D('drivingSafety', captainName, { date: d, ok: null, note: 'Not counted yet \u2014 waiting on your Pass/Fail: ' + evs.map(evText).join('; ') }); return; }
+        D('drivingSafety', captainName, { date: d, ok: !bad, note: bad ? 'Motive event marked Fail: ' + evs.filter(x => x.counts).map(evText).join('; ') : 'Drove with no failed Motive events' });
         e.days.add(d); e.total++; if (!bad) e.safe++; });
     });
   }
@@ -4701,6 +4739,34 @@ app.get('/api/admin/captain-metrics/for-range', requireAuth, async (req, res) =>
   } catch (err) {
     console.error('Captain Metrics for-range fetch failed:', err.message);
     res.status(500).json({ error: 'Could not load Captain Metrics for that range.' });
+  }
+});
+
+// Drill-down for one Captain's week on the trend chart: his score on each
+// category, its weight, and the jobs / days / reviews behind it.
+app.get('/api/admin/captain-metrics/week-detail', requireAuth, async (req, res) => {
+  const { weekStart, captain } = req.query;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart || '') || !captain) return res.status(400).json({ error: 'weekStart and captain are required.' });
+  try {
+    const settingsRaw = await redis.get(APP_SETTINGS_KEY);
+    const settings = mergeAppSettings(settingsRaw ? JSON.parse(settingsRaw) : null);
+    const weights = settings.captainMetrics.weights;
+    const data = await fetchCaptainMetricsRawData();
+    const end = new Date(weekStart + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 7);
+    const detail = {};
+    const scores = computeCaptainScoresForRange(weekStart, end.toISOString().slice(0, 10), data, weights, data.opsManagerNames, data.activeDriverNames, settings.captainMetrics.travelLineCheckStartDate, detail);
+    const key = nameDedupKey(captain);
+    const name = Object.keys(scores).find(n => nameDedupKey(n) === key) || captain;
+    const det = detail[Object.keys(detail).find(n => nameDedupKey(n) === key)] || {};
+    const sc = scores[name] || {};
+    const cats = ['completedPaperwork', 'attendance', 'ptiEod', 'movePhoto', 'underbilled', 'truckConditions', 'captainReviews', 'drivingSafety'];
+    const totalW = cats.filter(k => sc[k] != null && Number(weights[k]) > 0).reduce((t, k) => t + Number(weights[k]), 0);
+    res.json({ weekStart, captain: name, overall: sc.overall == null ? null : sc.overall,
+      categories: cats.map(k => ({ key: k, pct: sc[k] == null ? null : sc[k], weight: Number(weights[k]) || 0, share: sc[k] != null && Number(weights[k]) > 0 && totalW > 0 ? Math.round(Number(weights[k]) / totalW * 1000) / 10 : 0,
+        items: (det[k] || []).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) })) });
+  } catch (err) {
+    console.error('Captain Metrics week detail failed:', err.message);
+    res.status(500).json({ error: 'Could not load that week.' });
   }
 });
 

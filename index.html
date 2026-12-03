@@ -8711,11 +8711,12 @@ window.openEmailDraft = function(o){
 
     <div class="panel" id="cmTrendPanel">
       <h3>Score Trend</h3>
-      <p class="form-note">Each Captain's overall weighted score, by week. Weeks with no applicable data for a Captain are skipped for them, rather than shown as a 0.</p>
+      <p class="form-note">Each Captain's overall weighted score, by week. Weeks with no applicable data for a Captain are skipped for them, rather than shown as a 0. <strong>Click a point</strong> to see how that week's score breaks down.</p>
       <label style="max-width:260px; margin-bottom:12px;">Captain <select id="cm_trendCaptainSelect"><option value="__all__">All Captains</option></select></label>
       <canvas id="cm_trendChart"></canvas>
       <p id="cm_trendSummary" style="margin:8px 0 0; font-size:13.5px;"></p>
       <p class="form-note" id="cm_trendEmptyNote" style="display:none;">Not enough weekly data yet to show a trend.</p>
+      <div id="cm_weekDetail" style="display:none; margin-top:14px; border:2px solid var(--brand-green); border-radius:10px; padding:14px 16px; background:#fff;"></div>
     </div>
 
     <div class="panel" id="cmPaperworkPanel">
@@ -32126,13 +32127,85 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         options: {
           responsive: true,
           plugins: { legend: { display: captainsToShow.length > 1, labels: { boxWidth: 16, font: { size: 11 } } } },
-          scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } } }
+          scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } } },
+          // Click a Captain's point -> that week's breakdown below the chart.
+          onClick: (evt, els) => {
+            const hit = (els || []).find(el => datasets[el.datasetIndex] && !/^Trend/.test(datasets[el.datasetIndex].label));
+            if(!hit) return;
+            const w = cmTrendWeeksCache[hit.index];
+            if(w) loadCmWeekDetail(datasets[hit.datasetIndex].label, w.weekStart);
+          },
+          onHover: (evt, els) => { const t = evt.native && evt.native.target; if(t) t.style.cursor = (els || []).some(el => datasets[el.datasetIndex] && !/^Trend/.test(datasets[el.datasetIndex].label)) ? 'pointer' : 'default'; }
         }
       });
       window.cmTrendChart = cmTrendChart; // test-only visibility
     }catch(err){ console.error('Captain Metrics trend chart render failed:', err); }
   }
-  document.getElementById('cm_trendCaptainSelect').addEventListener('change', renderCmTrendChart);
+  document.getElementById('cm_trendCaptainSelect').addEventListener('change', () => { document.getElementById('cm_weekDetail').style.display = 'none'; renderCmTrendChart(); });
+  // ---- Score Trend drill-down: one Captain's week, by category, then the
+  // jobs / days / reviews behind a category. ----
+  async function loadCmWeekDetail(captain, weekStart){
+    const box = document.getElementById('cm_weekDetail');
+    box.style.display = 'block';
+    box.innerHTML = `<p class="form-note" style="margin:0;">Loading ${cmEsc(captain)}’s week…</p>`;
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try{
+      const res = await fetch(`${API_BASE}/api/admin/captain-metrics/week-detail?weekStart=${encodeURIComponent(weekStart)}&captain=${encodeURIComponent(captain)}`, { headers: authHeaders() });
+      if(handleAuthFailure(res)) return;
+      const d = await res.json();
+      if(!res.ok) throw new Error(d.error || 'Could not load that week.');
+      renderCmWeekDetail(d);
+    }catch(err){ box.innerHTML = `<p class="status-msg err" style="margin:0;">${cmEsc(err.message)}</p>`; }
+  }
+  function renderCmWeekDetail(d){
+    const box = document.getElementById('cm_weekDetail');
+    const labelOf = k => ((CAPTAIN_METRIC_CATEGORIES.find(c => c.weightKey === k) || {}).label) || k;
+    const end = new Date(d.weekStart + 'T12:00:00'); end.setDate(end.getDate() + 6);
+    const fmt = x => new Date(x + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const color = p => p == null ? 'var(--muted)' : p >= 90 ? 'var(--brand-green-dark)' : p >= 70 ? '#a35a00' : '#b3261e';
+    // Points lost = the category's share of the score times what it missed.
+    const cats = d.categories.map(c => Object.assign({}, c, { lost: c.pct == null || !c.share ? 0 : Math.round(c.share * (100 - c.pct) / 100 * 10) / 10 }));
+    const counted = cats.filter(c => c.pct != null && c.weight > 0).sort((a, b) => b.lost - a.lost);
+    const other = cats.filter(c => !(c.pct != null && c.weight > 0));
+    const row = c => `<div class="cm-wd-cat" data-key="${c.key}" style="border-top:1px solid var(--line); padding:9px 4px; cursor:pointer;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="cm-wd-arrow" style="width:12px; color:var(--muted);">▸</span>
+        <span style="flex:1; font-weight:600;">${cmEsc(labelOf(c.key))}</span>
+        <span style="width:150px; height:8px; background:#eee; border-radius:4px; overflow:hidden;">${c.pct != null ? `<span style="display:block; height:100%; width:${c.pct}%; background:${color(c.pct)};"></span>` : ''}</span>
+        <span style="width:48px; text-align:right; font-weight:800; color:${color(c.pct)};">${c.pct == null ? '—' : c.pct + '%'}</span>
+        <span style="width:110px; text-align:right; font-size:12px; color:var(--muted);">${c.pct == null ? 'nothing to score' : c.weight > 0 ? `${c.share}% of score` : 'weight 0'}</span>
+        <span style="width:90px; text-align:right; font-size:12.5px; font-weight:700; color:${c.lost > 0 ? '#b3261e' : 'var(--muted)'};">${c.lost > 0 ? '−' + c.lost + ' pts' : ''}</span>
+      </div>
+      <div class="cm-wd-items" style="display:none; margin:8px 0 2px 22px;"></div>
+    </div>`;
+    box.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+        <div><div style="font-size:17px; font-weight:800;">${cmEsc(d.captain)} — week of ${fmt(d.weekStart)} to ${fmt(end.toISOString().slice(0, 10))}</div>
+        <div style="font-size:14px; margin-top:2px;">Overall <strong style="font-size:18px; color:${color(d.overall)};">${d.overall == null ? '—' : d.overall + '%'}</strong>${counted.some(c => c.lost > 0) ? ` <span class="form-note" style="margin:0;">— biggest drag: ${cmEsc(labelOf(counted[0].key))} (−${counted[0].lost} pts)</span>` : ''}</div></div>
+        <button type="button" id="cm_wdClose" style="background:none; border:none; font-size:20px; cursor:pointer; color:var(--muted);" title="Close">×</button></div>
+      <p class="form-note" style="margin:6px 0 8px;">Click a category to see exactly what counted for and against it.</p>
+      ${counted.map(row).join('')}
+      ${other.length ? `<details style="margin-top:8px;"><summary class="form-note" style="cursor:pointer;">Not part of this week’s score (${other.length})</summary>${other.map(row).join('')}</details>` : ''}`;
+    box.querySelector('#cm_wdClose').onclick = () => { box.style.display = 'none'; };
+    box.querySelectorAll('.cm-wd-cat').forEach(el => el.addEventListener('click', e => {
+      if(e.target.closest('.cm-wd-items')) return;
+      const list = el.querySelector('.cm-wd-items'), open = list.style.display === 'block';
+      el.querySelector('.cm-wd-arrow').textContent = open ? '▸' : '▾';
+      if(open){ list.style.display = 'none'; return; }
+      const c = cats.find(x => x.key === el.dataset.key), items = c.items || [];
+      // What went wrong first, then what's not counted yet, then what was fine.
+      const order = it => it.ok === false ? 0 : it.ok == null ? 1 : 2;
+      const sorted = [...items].sort((a, b) => order(a) - order(b) || String(a.date || '').localeCompare(String(b.date || '')));
+      const bad = items.filter(i => i.ok === false).length, good = items.filter(i => i.ok === true).length;
+      list.innerHTML = !items.length ? '<p class="form-note" style="margin:0;">No records for this week.</p>'
+        : `<div style="font-size:12.5px; color:var(--muted); margin-bottom:4px;">${bad} against, ${good} good${items.length - bad - good ? `, ${items.length - bad - good} not counted yet` : ''}</div>` + sorted.map(it => `<div style="display:flex; gap:8px; align-items:flex-start; padding:4px 0; border-bottom:1px dashed #eee; font-size:13px;">
+          <span style="width:18px; font-weight:800; color:${it.ok === false ? '#b3261e' : it.ok ? 'var(--brand-green-dark)' : 'var(--muted)'};">${it.ok === false ? '✗' : it.ok ? '✓' : '–'}</span>
+          <span style="width:92px; color:var(--muted); flex-shrink:0;">${it.date ? fmt(it.date) : ''}</span>
+          <span style="width:170px; flex-shrink:0;">${it.jobNumber ? `Job ${cmEsc(it.jobNumber)}${it.client ? ' · ' + cmEsc(it.client) : ''}` : it.truck ? cmEsc(it.truck) : it.by ? 'From ' + cmEsc(it.by) : ''}</span>
+          <span style="flex:1; ${it.ok === false ? 'color:#8a1f17;' : ''}">${cmEsc(it.note || '')}</span></div>`).join('');
+      list.style.display = 'block';
+    }));
+  }
+
 
   function renderTruckIssues(eodRecords){
     const rowsEl = document.getElementById('cm_truckIssuesRows');
