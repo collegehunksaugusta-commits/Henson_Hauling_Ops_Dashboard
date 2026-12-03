@@ -10034,6 +10034,16 @@ window.openEmailDraft = function(o){
           </table>
           <input type="file" id="comp_authEvidenceInput" accept=".pdf,.jpg,.jpeg,.png,.heic" style="display:none;">
           <p class="status-msg" id="comp_authEvidenceStatus" style="margin:8px 0 0;"></p>
+          <div style="margin-top:14px; border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:#fff;">
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <strong style="font-size:14px;">&#128207; Mileage for the MCS-150</strong>
+              <label style="display:flex; gap:6px; align-items:center; text-transform:none; letter-spacing:normal; font-size:13px;">Year <input type="number" id="comp_mileYear" min="2015" max="2100" style="width:80px; padding:4px 6px;"></label>
+              <button type="button" id="comp_mileBtn" style="background:var(--brand-green); border:none; color:#fff; font-weight:600; padding:7px 14px; border-radius:6px; cursor:pointer; font-family:inherit;">Get mileage from Motive</button>
+              <span class="status-msg" id="comp_mileStatus"></span>
+            </div>
+            <p class="form-note" style="margin:6px 0 0;">The MCS-150 asks for total miles your commercial vehicles drove last calendar year, to the nearest 10,000. Miles come from Motive&rsquo;s IFTA records. Uncheck any vehicle that isn&rsquo;t a commercial motor vehicle.</p>
+            <div id="comp_mileOut"></div>
+          </div>
           <button class="addweek-toggle" id="comp_addAuthToggle" style="margin-top:14px;">+ Add Authorization</button>
           <div id="comp_addAuthForm" class="panel" style="display:none; margin-top:12px;">
             <div class="form-grid">
@@ -17215,6 +17225,40 @@ window.openEmailDraft = function(o){
       st.className = saved ? (d.confident ? 'status-msg ok' : 'status-msg err') : 'status-msg err';
     }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
   });
+
+  // ---- Business: a year's mileage per truck, for the MCS-150 ----
+  (function(){
+    const yr = document.getElementById('comp_mileYear'); if(!yr) return;
+    yr.value = new Date().getFullYear();
+    let data = null; const off = new Set();
+    const n = x => Math.round(x).toLocaleString();
+    function draw(){
+      const out = document.getElementById('comp_mileOut'); if(!data){ out.innerHTML = ''; return; }
+      const inc = data.vehicles.filter(v => !off.has(v.id));
+      const sum = k => inc.reduce((t, v) => t + v[k], 0);
+      const basis = data.complete ? sum('miles') : sum('projected');
+      const rounded = Math.round(basis / 10000) * 10000;
+      const td = 'padding:5px 6px; border-bottom:1px solid var(--line);';
+      out.innerHTML = !data.vehicles.length ? '<p class="form-note">Motive has no IFTA miles for that year.</p>' : `<table style="width:100%; border-collapse:collapse; font-size:12.5px; margin-top:10px;">
+        <thead><tr><th style="${td} text-align:center;">Include</th><th style="${td} text-align:left;">Unit</th><th style="${td} text-align:left;">Vehicle</th><th style="${td} text-align:right;">Miles ${data.complete ? data.year : 'Jan 1 – ' + new Date(data.through + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</th>${data.complete ? '' : `<th style="${td} text-align:right;">Projected full ${data.year}</th>`}</tr></thead>
+        <tbody>${data.vehicles.map(v => `<tr style="${off.has(v.id) ? 'opacity:.45;' : ''}"><td style="${td} text-align:center;"><input type="checkbox" class="comp-mile-inc" data-id="${fleetEsc(v.id)}" ${off.has(v.id) ? '' : 'checked'}></td><td style="${td} font-weight:600;">${fleetEsc(v.number || v.id)}</td><td style="${td}">${fleetEsc([v.year, v.make, v.model].filter(Boolean).join(' '))}${v.vin ? ` <span style="color:var(--muted);">· VIN …${fleetEsc(String(v.vin).slice(-6))}</span>` : ''}</td><td style="${td} text-align:right;">${n(v.miles)}</td>${data.complete ? '' : `<td style="${td} text-align:right;">${n(v.projected)}</td>`}</tr>`).join('')}
+        <tr style="font-weight:800;"><td style="${td}"></td><td style="${td}" colspan="2">Total (${inc.length} vehicle${inc.length === 1 ? '' : 's'})</td><td style="${td} text-align:right;">${n(sum('miles'))}</td>${data.complete ? '' : `<td style="${td} text-align:right;">${n(sum('projected'))}</td>`}</tr></tbody></table>
+        <div style="margin-top:10px; padding:10px 12px; background:var(--green-bg, #E6F2EA); border-radius:8px; font-size:14px;">For the MCS-150: <strong>Mileage ${n(rounded)}</strong>, <strong>Mileage Year ${data.year}</strong>${data.complete ? '' : ` <span style="font-size:12.5px; color:var(--muted);">— projected from ${data.daysSoFar} of ${data.daysIn} days; run it again after Dec 31 for the actual figure.</span>`}</div>`;
+      out.querySelectorAll('.comp-mile-inc').forEach(c => c.addEventListener('change', () => { if(c.checked) off.delete(c.dataset.id); else off.add(c.dataset.id); draw(); }));
+    }
+    document.getElementById('comp_mileBtn').addEventListener('click', async () => {
+      const st = document.getElementById('comp_mileStatus'), b = document.getElementById('comp_mileBtn');
+      st.textContent = 'Adding up the miles from Motive…'; st.className = 'status-msg'; b.disabled = true;
+      try{
+        const r = await fetch(`${API_BASE}/api/admin/fleet/annual-mileage?year=${encodeURIComponent(yr.value)}`, { headers: authHeaders() });
+        if(handleAuthFailure(r)) return;
+        const d = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(d.error || 'Could not get the mileage.');
+        data = d; off.clear(); st.textContent = ''; draw();
+      }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
+      b.disabled = false;
+    });
+  })();
   document.getElementById('comp_addAuthToggle').addEventListener('click', ()=>{
     const f = document.getElementById('comp_addAuthForm');
     f.style.display = f.style.display === 'block' ? 'none' : 'block';

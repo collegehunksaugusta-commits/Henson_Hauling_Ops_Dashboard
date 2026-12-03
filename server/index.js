@@ -7506,6 +7506,47 @@ app.get('/api/admin/hiring/candidates/:id/completed-package', requireAuth, async
   } catch (err) { console.error('Completed package open failed:', err.message); res.status(500).json({ error: 'Could not build the package \u2014 ' + err.message }); }
 });
 
+// ============ Compliance: a year's mileage per truck (MCS-150) ============
+// The MCS-150 biennial update asks for total miles driven last calendar
+// year (to the nearest 10,000). Motive's IFTA summary has miles per truck
+// per state; this adds them up month by month and, for the year still
+// under way, projects the full year from the miles so far.
+app.get('/api/admin/fleet/annual-mileage', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const year = Math.min(2100, Math.max(2015, parseInt(req.query.year, 10) || new Date().getFullYear()));
+    const today = easternDateFromMs(Date.now());
+    const yStart = `${year}-01-01`, yEnd = `${year}-12-31`;
+    if (yStart > today) return res.status(400).json({ error: 'That year hasn’t started.' });
+    const through = yEnd < today ? yEnd : easternDateFromMs(Date.now() - 864e5);   // full days only
+    const vehicles = {};
+    const months = [];
+    for (let m = 1; m <= 12; m++) {
+      const s = `${year}-${String(m).padStart(2, '0')}-01`; if (s > through) break;
+      const last = new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+      const e = last < through ? last : through;
+      const rows = await motiveGetAll('/v1/ifta/summary', { start_date: s, end_date: e }, 'ifta_summaries');
+      let monthMiles = 0;
+      rows.forEach(r => {
+        const id = String(r.id || r.vehicle_id || (r.vehicle && r.vehicle.id) || r.number || '?');
+        let d = Number(r.distance) || 0; if (r.metric_units === true) d = d / 1.609344;
+        const v = vehicles[id] = vehicles[id] || { id, number: r.number || (r.vehicle && r.vehicle.number) || '', vin: r.vin || '', year: r.year || '', make: r.make || '', model: r.model || '', miles: 0, byMonth: {} };
+        v.miles += d; v.byMonth[m] = (v.byMonth[m] || 0) + d; monthMiles += d;
+      });
+      months.push({ month: m, miles: Math.round(monthMiles) });
+    }
+    const daysIn = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 864e5;
+    const daysSoFar = Math.round((Date.parse(through + 'T12:00:00Z') - Date.parse(yStart + 'T12:00:00Z')) / 864e5) + 1;
+    const scale = daysSoFar > 0 && daysSoFar < daysIn ? daysIn / daysSoFar : 1;
+    const list = Object.values(vehicles).map(v => ({ id: v.id, number: v.number, vin: v.vin, year: v.year, make: v.make, model: v.model, miles: Math.round(v.miles), projected: Math.round(v.miles * scale) }))
+      .sort((a, b) => String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
+    console.log(`[mileage] ${year}: ${list.length} vehicles, ${list.reduce((t, v) => t + v.miles, 0)} miles through ${through}`);
+    res.json({ year, through, daysSoFar, daysIn, complete: scale === 1, vehicles: list, months });
+  } catch (err) {
+    console.error('Annual mileage failed:', err.message);
+    res.status(err.status === 403 ? 403 : 502).json({ error: err.status === 403 || /out of scope/i.test(err.message) ? 'Motive won’t share IFTA mileage with this API key — add the IFTA permission to the key in Motive.' : 'Could not get mileage from Motive — ' + err.message });
+  }
+});
+
 // ============ Compliance -> Business: read a requirement's evidence ============
 // The office uploads the current document for an authorization (a UCR
 // receipt, a DPS certificate, an MCS-150 confirmation...). AI reads it and
