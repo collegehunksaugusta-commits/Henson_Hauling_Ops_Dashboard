@@ -3983,31 +3983,37 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   });
   const monthJobs = monthJobsRaw.map(j => Object.assign({}, j, { captainName: canonicalNameByKey[nameDedupKey(j.captainName)] }));
 
-  // ---- 1. Completed Paperwork -- uploaded, emailed, and invoice
-  // reconciled, matching the same definition already used by Ops Manager
-  // Metrics' Paperwork Close-Out, just attributed per Captain here instead
-  // of company-wide. An "angry" satisfaction rating needs no email and is
-  // excluded entirely, same as that existing metric. ----
+  // ---- 1. Completed Paperwork -- the Captain's part: getting the job's
+  // paperwork filled out and uploaded. Each job scores the AI completeness
+  // check of the upload (share of required signatures, initials and
+  // handwritten fields filled in). Emailing the customer and reconciling
+  // the invoice are the Ops Manager's job, so they don't count here.
+  // A job with no upload yet isn't counted until the close-out window
+  // passes; after that it counts as 0. An upload still being checked isn't
+  // counted yet; an upload the AI couldn't check counts as complete. ----
   const uploadsByJob = {};
   uploads.forEach(u => { if (u.jobNumber) uploadsByJob[u.jobNumber] = u; });
   const paperworkByCaptain = {};
-  // A job whose paperwork isn't complete yet but is still inside the
-  // close-out window isn't due yet, so it's left out entirely rather than
-  // counted as a 0 -- the same "not yet due" rule Ops Manager Metrics'
-  // Paperwork Close-Out uses. Once the window passes, an incomplete job
-  // counts against the Captain like before.
   const paperworkWindowMs = (Number(data.paperworkCloseoutWindowDays) || 4) * DAY_MS;
   monthJobs.forEach(j => {
     const upload = uploadsByJob[j.jobNumber];
     const pRow = extra => D('completedPaperwork', j.captainName, Object.assign({ date: j.assignmentDate, jobNumber: j.jobNumber, client: j.clientName || '' }, extra));
-    if (upload && upload.satisfaction === 'angry') { pRow({ ok: null, note: 'Not counted \u2014 unhappy customer, no email sent' }); return; }
-    const complete = !!(upload && upload.emailSentAt && upload.invoiceUploadedAt && (Number(upload.invoiceBalanceDue) < 1 || upload.balanceDueOverridden));
-    const missing = !upload ? ['paperwork not uploaded'] : [!upload.emailSentAt && 'customer email not sent', !upload.invoiceUploadedAt && 'invoice not uploaded', upload.invoiceUploadedAt && !(Number(upload.invoiceBalanceDue) < 1 || upload.balanceDueOverridden) && `balance due $${Number(upload.invoiceBalanceDue || 0).toFixed(2)}`].filter(Boolean);
-    if (!complete && (nowMs - Date.parse(j.assignmentDate + 'T00:00:00Z')) <= paperworkWindowMs) { pRow({ ok: null, note: 'Not due yet \u2014 still inside the close-out window (' + missing.join(', ') + ')' }); return; }
-    pRow({ ok: complete, note: complete ? 'Uploaded, emailed and invoice reconciled' : missing.join(', ') });
-    if (!paperworkByCaptain[j.captainName]) paperworkByCaptain[j.captainName] = { complete: 0, total: 0 };
+    let jobPct = null, note = '';
+    if (!upload) {
+      if ((nowMs - Date.parse(j.assignmentDate + 'T00:00:00Z')) <= paperworkWindowMs) { pRow({ ok: null, note: 'Not due yet — paperwork not uploaded yet' }); return; }
+      jobPct = 0; note = 'Paperwork not uploaded';
+    } else if (upload.completenessAssessing) {
+      pRow({ ok: null, note: 'Uploaded — the AI completeness check is still running' }); return;
+    } else if (typeof upload.completenessPercent === 'number') {
+      jobPct = Math.max(0, Math.min(100, upload.completenessPercent));
+      const missing = Array.isArray(upload.incompleteFields) ? upload.incompleteFields.filter(Boolean) : [];
+      note = jobPct >= 99.5 ? 'Uploaded — every required signature and field filled in' : `${Math.round(jobPct)}% complete${missing.length ? ' — missing: ' + missing.join('; ') : ''}`;
+      if (upload.completenessConfident === false) note += ' (the AI had trouble reading it)';
+    } else { jobPct = 100; note = 'Uploaded (not checked by the AI)'; }
+    if (!paperworkByCaptain[j.captainName]) paperworkByCaptain[j.captainName] = { sum: 0, total: 0 };
     paperworkByCaptain[j.captainName].total++;
-    if (complete) paperworkByCaptain[j.captainName].complete++;
+    paperworkByCaptain[j.captainName].sum += jobPct / 100;
+    pRow({ ok: jobPct >= 99.5, pct: Math.round(jobPct), note });
   });
 
   // ---- 2. Attendance -- any unexcused tardy or absence on file for a
@@ -4251,7 +4257,7 @@ function computeCaptainScoresForRange(rangeStart, rangeEnd, data, weights, opsMa
   // actually has applicable data for. ----
   const pct = (obj, numKey, denKey) => obj && obj[denKey] > 0 ? (obj[numKey] / obj[denKey]) * 100 : null;
   const categoryDefs = [
-    { key: 'completedPaperwork', weight: Number(weights.completedPaperwork) || 0, get: c => pct(paperworkByCaptain[c], 'complete', 'total') },
+    { key: 'completedPaperwork', weight: Number(weights.completedPaperwork) || 0, get: c => pct(paperworkByCaptain[c], 'sum', 'total') },
     { key: 'attendance', weight: Number(weights.attendance) || 0, get: c => (attendanceByCaptain[c] != null ? attendanceByCaptain[c] : null) },
     { key: 'ptiEod', weight: Number(weights.ptiEod) || 0, get: c => (ptiEodByCaptain[c] ? ptiEodByCaptain[c].pct : null) },
     { key: 'movePhoto', weight: Number(weights.movePhoto) || 0, get: c => pct(moveJobsByCaptain[c], 'withPhoto', 'total') },
