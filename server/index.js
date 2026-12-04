@@ -4744,30 +4744,63 @@ app.get('/api/admin/captain-metrics/for-range', requireAuth, async (req, res) =>
 
 // Drill-down for one Captain's week on the trend chart: his score on each
 // category, its weight, and the jobs / days / reviews behind it.
+// One Captain's week: his score on each category, its weight, and the
+// jobs / days / reviews behind it. Shared by the admin trend chart and the
+// Captain's own view in the HUNK Portal.
+async function captainWeekDetail(weekStart, captain) {
+  const settingsRaw = await redis.get(APP_SETTINGS_KEY);
+  const settings = mergeAppSettings(settingsRaw ? JSON.parse(settingsRaw) : null);
+  const weights = settings.captainMetrics.weights;
+  const data = await fetchCaptainMetricsRawData();
+  const end = new Date(weekStart + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 7);
+  const detail = {};
+  const scores = computeCaptainScoresForRange(weekStart, end.toISOString().slice(0, 10), data, weights, data.opsManagerNames, data.activeDriverNames, settings.captainMetrics.travelLineCheckStartDate, detail);
+  const key = nameDedupKey(captain);
+  const name = Object.keys(scores).find(n => nameDedupKey(n) === key) || captain;
+  const det = detail[Object.keys(detail).find(n => nameDedupKey(n) === key)] || {};
+  const sc = scores[name] || {};
+  const cats = ['completedPaperwork', 'attendance', 'ptiEod', 'movePhoto', 'underbilled', 'truckConditions', 'captainReviews', 'drivingSafety'];
+  const totalW = cats.filter(k => sc[k] != null && Number(weights[k]) > 0).reduce((t, k) => t + Number(weights[k]), 0);
+  return { weekStart, captain: name, overall: sc.overall == null ? null : sc.overall,
+    categories: cats.map(k => ({ key: k, pct: sc[k] == null ? null : sc[k], weight: Number(weights[k]) || 0, share: sc[k] != null && Number(weights[k]) > 0 && totalW > 0 ? Math.round(Number(weights[k]) / totalW * 1000) / 10 : 0,
+      items: (det[k] || []).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) })) };
+}
 app.get('/api/admin/captain-metrics/week-detail', requireAuth, async (req, res) => {
   const { weekStart, captain } = req.query;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart || '') || !captain) return res.status(400).json({ error: 'weekStart and captain are required.' });
+  try { res.json(await captainWeekDetail(weekStart, captain)); }
+  catch (err) { console.error('Captain Metrics week detail failed:', err.message); res.status(500).json({ error: 'Could not load that week.' }); }
+});
+// HUNK Portal: a Captain's own weekly scores and the same drill-down -- his
+// data only. Wingman reviews stay anonymous here (no reviewer names).
+const lastTwelveMondays = () => {
+  const today = new Date(), day = today.getUTCDay();
+  const m = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())); m.setUTCDate(m.getUTCDate() + (day === 0 ? -6 : 1 - day));
+  const out = []; for (let i = 11; i >= 0; i--) { const w = new Date(m); w.setUTCDate(w.getUTCDate() - i * 7); out.push(w.toISOString().slice(0, 10)); } return out;
+};
+app.get('/api/driver/my-score-trend', requireDriverAuth, async (req, res) => {
   try {
     const settingsRaw = await redis.get(APP_SETTINGS_KEY);
     const settings = mergeAppSettings(settingsRaw ? JSON.parse(settingsRaw) : null);
-    const weights = settings.captainMetrics.weights;
     const data = await fetchCaptainMetricsRawData();
-    const end = new Date(weekStart + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 7);
-    const detail = {};
-    const scores = computeCaptainScoresForRange(weekStart, end.toISOString().slice(0, 10), data, weights, data.opsManagerNames, data.activeDriverNames, settings.captainMetrics.travelLineCheckStartDate, detail);
-    const key = nameDedupKey(captain);
-    const name = Object.keys(scores).find(n => nameDedupKey(n) === key) || captain;
-    const det = detail[Object.keys(detail).find(n => nameDedupKey(n) === key)] || {};
-    const sc = scores[name] || {};
-    const cats = ['completedPaperwork', 'attendance', 'ptiEod', 'movePhoto', 'underbilled', 'truckConditions', 'captainReviews', 'drivingSafety'];
-    const totalW = cats.filter(k => sc[k] != null && Number(weights[k]) > 0).reduce((t, k) => t + Number(weights[k]), 0);
-    res.json({ weekStart, captain: name, overall: sc.overall == null ? null : sc.overall,
-      categories: cats.map(k => ({ key: k, pct: sc[k] == null ? null : sc[k], weight: Number(weights[k]) || 0, share: sc[k] != null && Number(weights[k]) > 0 && totalW > 0 ? Math.round(Number(weights[k]) / totalW * 1000) / 10 : 0,
-        items: (det[k] || []).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))) })) });
-  } catch (err) {
-    console.error('Captain Metrics week detail failed:', err.message);
-    res.status(500).json({ error: 'Could not load that week.' });
-  }
+    const key = nameDedupKey(req.driverName);
+    const weeks = lastTwelveMondays().map(ws => {
+      const end = new Date(ws + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 7);
+      const sc = computeCaptainScoresForRange(ws, end.toISOString().slice(0, 10), data, settings.captainMetrics.weights, data.opsManagerNames, data.activeDriverNames, settings.captainMetrics.travelLineCheckStartDate);
+      const mine = sc[Object.keys(sc).find(n => nameDedupKey(n) === key)];
+      return { weekStart: ws, overall: mine && mine.overall != null ? mine.overall : null };
+    });
+    res.json({ weeks });
+  } catch (err) { console.error('My score trend failed:', err.message); res.status(500).json({ error: 'Could not load your scores.' }); }
+});
+app.get('/api/driver/my-week-detail', requireDriverAuth, async (req, res) => {
+  const { weekStart } = req.query;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart || '')) return res.status(400).json({ error: 'weekStart is required.' });
+  try {
+    const d = await captainWeekDetail(weekStart, req.driverName);
+    d.categories.forEach(c => c.items.forEach(it => { delete it.by; }));
+    res.json(d);
+  } catch (err) { console.error('My week detail failed:', err.message); res.status(500).json({ error: 'Could not load that week.' }); }
 });
 
 app.get('/api/admin/captain-metrics/weekly-trend', requireAuth, async (req, res) => {

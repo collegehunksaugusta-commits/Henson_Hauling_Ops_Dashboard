@@ -764,6 +764,18 @@
       </div>
     </div>
 <div style="background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px;">
+      <button type="button" id="myScorePanelToggle" style="display:flex; align-items:center; justify-content:space-between; width:100%; background:none; border:none; padding:0; cursor:pointer; text-align:left;">
+        <h3 style="margin:0; font-size:15px; font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.03em;">My Score by Week</h3>
+        <span id="myScorePanelChevron" style="font-size:13px; color:var(--muted); transition:transform .15s; flex-shrink:0; margin-left:10px;">&#9656;</span>
+      </button>
+      <div id="myScorePanelBody" style="display:none; margin-top:10px;">
+        <p class="form-note" style="margin:0 0 8px;">Tap a week to see what made up your score.</p>
+        <canvas id="myScoreChart" height="190"></canvas>
+        <p class="status-msg" id="myScoreStatus" style="margin:6px 0 0;"></p>
+        <div id="myScoreDetail" style="display:none; margin-top:12px;"></div>
+      </div>
+    </div>
+<div style="background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px;">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h3 style="margin:0; font-size:15px; font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.03em;">Truck Locations</h3>
         <div style="display:flex; align-items:center; gap:8px;">
@@ -4926,6 +4938,89 @@ window.openEmailDraft = function(o){
     chevron.style.transform = expanded ? 'rotate(0deg)' : 'rotate(90deg)';
   });
 
+
+  // ---------- My Score by Week (Captain's own drill-down) ----------
+  // His weekly overall score; tap a week -> each category's score and the
+  // points it cost; tap a category -> the jobs / days / reviews behind it.
+  let myScoreChart = null, myScoreWeeks = null;
+  const myCatLabels = { completedPaperwork: 'Paperwork', attendance: 'Attendance', ptiEod: 'Pre-Trip & End of Day', movePhoto: 'Move Job Photos', underbilled: 'Billing', truckConditions: 'Truck Conditions', captainReviews: 'Wingman Reviews of You', drivingSafety: 'Driving Safety' };
+  const myScoreColor = v => v == null ? 'var(--muted)' : v >= 90 ? '#00612C' : v >= 70 ? '#8a6d00' : '#b3261e';
+  const myFmtDay = x => new Date(x + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  document.getElementById('myScorePanelToggle').addEventListener('click', () => {
+    const body = document.getElementById('myScorePanelBody'), open = body.style.display !== 'none';
+    body.style.display = open ? 'none' : 'block';
+    document.getElementById('myScorePanelChevron').style.transform = open ? 'rotate(0deg)' : 'rotate(90deg)';
+    if(!open) loadMyScoreTrend();
+  });
+  async function loadMyScoreTrend(){
+    const st = document.getElementById('myScoreStatus');
+    st.textContent = myScoreWeeks ? '' : 'Loading…'; st.className = 'status-msg';
+    try{
+      const r = await fetch(API_BASE_AUTH + '/api/driver/my-score-trend', { headers: { 'Authorization': 'Bearer ' + driverToken, ...driverTaskHeader() } });
+      if(r.status === 401){ driverSessionExpired(); return; }
+      const d = await r.json(); if(!r.ok) throw new Error(d.error || 'Could not load your scores.');
+      myScoreWeeks = d.weeks || [];
+      st.textContent = myScoreWeeks.some(w => w.overall != null) ? '' : 'No scored weeks yet.';
+      drawMyScoreChart();
+    }catch(err){ st.textContent = err.message; st.className = 'status-msg err'; }
+  }
+  function drawMyScoreChart(){
+    if(typeof Chart === 'undefined' || !myScoreWeeks) return;
+    const canvas = document.getElementById('myScoreChart');
+    if(myScoreChart) myScoreChart.destroy();
+    const vals = myScoreWeeks.map(w => w.overall);
+    myScoreChart = new Chart(canvas.getContext('2d'), {
+      type: 'line',
+      data: { labels: myScoreWeeks.map(w => new Date(w.weekStart + 'T12:00:00').toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' })),
+        datasets: [{ label: 'My score', data: vals, borderColor: '#00843D', backgroundColor: vals.map(v => myScoreColor(v)), pointRadius: 6, pointHoverRadius: 8, pointHitRadius: 18, borderWidth: 2, spanGaps: true, tension: 0.15 }] },
+      options: { responsive: true, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.y + '% — tap for details' } } },
+        scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } } },
+        onClick: (evt, els) => { const el = (els || [])[0]; if(el && vals[el.index] != null) loadMyWeekDetail(myScoreWeeks[el.index].weekStart); } }
+    });
+  }
+  async function loadMyWeekDetail(weekStart){
+    const box = document.getElementById('myScoreDetail');
+    box.style.display = 'block'; box.innerHTML = '<p class="form-note" style="margin:0;">Loading that week…</p>';
+    try{
+      const r = await fetch(API_BASE_AUTH + '/api/driver/my-week-detail?weekStart=' + encodeURIComponent(weekStart), { headers: { 'Authorization': 'Bearer ' + driverToken, ...driverTaskHeader() } });
+      if(r.status === 401){ driverSessionExpired(); return; }
+      const d = await r.json(); if(!r.ok) throw new Error(d.error || 'Could not load that week.');
+      renderMyWeekDetail(d);
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }catch(err){ box.innerHTML = `<p class="status-msg err" style="margin:0;">${driverLbEsc(err.message)}</p>`; }
+  }
+  function renderMyWeekDetail(d){
+    const box = document.getElementById('myScoreDetail');
+    const end = new Date(d.weekStart + 'T12:00:00'); end.setDate(end.getDate() + 6);
+    const cats = d.categories.map(c => Object.assign({}, c, { lost: c.pct == null || !c.share ? 0 : Math.round(c.share * (100 - c.pct) / 100 * 10) / 10 }));
+    const counted = cats.filter(c => c.pct != null && c.weight > 0).sort((a, b) => b.lost - a.lost);
+    box.innerHTML = `<div style="border-top:2px solid var(--brand-green); padding-top:10px;">
+      <div style="font-weight:800; font-size:15px;">Week of ${myFmtDay(d.weekStart)} – ${myFmtDay(end.toISOString().slice(0, 10))}</div>
+      <div style="font-size:14px; margin:2px 0 8px;">Your score: <strong style="font-size:18px; color:${myScoreColor(d.overall)};">${d.overall == null ? '—' : d.overall + '%'}</strong></div>
+      ${counted.map(c => `<div class="my-wd-cat" data-key="${c.key}" style="border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; cursor:pointer;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="flex:1; font-weight:700; font-size:14px;">${driverLbEsc(myCatLabels[c.key] || c.key)}</span>
+          <span style="font-weight:800; font-size:16px; color:${myScoreColor(c.pct)};">${c.pct}%</span>
+          <span class="my-wd-arrow" style="color:var(--muted); font-size:13px;">▸</span>
+        </div>
+        <div style="margin-top:6px; height:6px; background:var(--offwhite); border-radius:3px; overflow:hidden;"><div style="height:100%; width:${c.pct}%; background:${myScoreColor(c.pct)};"></div></div>
+        <div style="font-size:12px; color:var(--muted); margin-top:4px;">${c.share}% of your score${c.lost > 0 ? ` · <span style="color:#b3261e; font-weight:700;">cost you ${c.lost} pts</span>` : ''}</div>
+        <div class="my-wd-items" style="display:none; margin-top:8px;"></div>
+      </div>`).join('') || '<p class="form-note">Nothing was scored this week.</p>'}
+    </div>`;
+    box.querySelectorAll('.my-wd-cat').forEach(el => el.addEventListener('click', () => {
+      const list = el.querySelector('.my-wd-items'), open = list.style.display === 'block';
+      el.querySelector('.my-wd-arrow').textContent = open ? '▸' : '▾';
+      if(open){ list.style.display = 'none'; return; }
+      const items = (cats.find(x => x.key === el.dataset.key) || {}).items || [];
+      const order = it => it.ok === false ? 0 : it.ok == null ? 1 : 2;
+      list.innerHTML = !items.length ? '<p class="form-note" style="margin:0;">No records for this week.</p>' : [...items].sort((a, b) => order(a) - order(b) || String(a.date || '').localeCompare(String(b.date || ''))).map(it => `<div style="display:flex; gap:8px; padding:6px 0; border-top:1px dashed #e5e2da; font-size:13px; line-height:1.35;">
+        <span style="font-weight:800; width:14px; flex-shrink:0; color:${it.ok === false ? '#b3261e' : it.ok ? '#00612C' : 'var(--muted)'};">${it.ok === false ? '✗' : it.ok ? '✓' : '–'}</span>
+        <span style="flex:1;"><span style="color:var(--muted);">${it.date ? myFmtDay(it.date) : ''}${it.jobNumber ? ' · Job ' + driverLbEsc(it.jobNumber) + (it.client ? ' (' + driverLbEsc(it.client) + ')' : '') : it.truck ? ' · ' + driverLbEsc(it.truck) : ''}</span><br><span style="${it.ok === false ? 'color:#8a1f17; font-weight:600;' : ''}">${driverLbEsc(it.note || '')}</span></span>
+      </div>`).join('');
+      list.style.display = 'block';
+    }));
+  }
   function driverLbEsc(s){
     const d = document.createElement('div');
     d.textContent = s == null ? '' : String(s);
