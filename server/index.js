@@ -3686,6 +3686,22 @@ const SAFETY_NOT_DRIVING = new Set(['manual_event', 'road_facing_cam_obstruction
 const SAFETY_LABELS = { hard_accel: 'Hard acceleration', hard_brake: 'Hard braking', hard_corner: 'Hard cornering', crash: 'Crash', seat_belt_violation: 'No seat belt', tailgating: 'Tailgating', cell_phone: 'Phone use', stop_sign_violation: 'Ran a stop sign', distraction: 'Distracted', unsafe_lane_change: 'Unsafe lane change', drowsiness: 'Drowsy', forward_collision_warning: 'Collision warning', near_miss: 'Near miss', driver_fatigue: 'Fatigue', driver_microsleep: 'Microsleep', yawning: 'Yawning', driver_eating: 'Eating', smoking: 'Smoking', individual_lane_swerving: 'Lane swerving', aggregated_lane_swerving: 'Lane swerving', speeding: 'Speeding' };
 const kphToMph = v => (v == null || v === '' || isNaN(Number(v))) ? null : Math.round(Number(v) / 1.609344);
 const unwrapMotive = x => (x && typeof x === 'object' && Object.keys(x).length === 1 && typeof x[Object.keys(x)[0]] === 'object' && !Array.isArray(x[Object.keys(x)[0]])) ? x[Object.keys(x)[0]] : x;
+function storeCameraMedia(cm) {
+  cm = unwrapMotive(cm);
+  if (!cm || !cm.available) return null;
+  return { id: cm.id || null, positions: Array.isArray(cm.cam_positions) ? cm.cam_positions : [], durationSec: cm.duration != null ? Number(cm.duration) : null };
+}
+// Motive's downloadable_videos -> the clips worth showing, best first.
+function pickMotiveVideos(cm) {
+  cm = unwrapMotive(cm) || {};
+  const dv = cm.downloadable_videos || {};
+  const out = [];
+  const add = (label, ...keys) => { const k = keys.find(x => typeof dv[x] === 'string' && /^https?:/.test(dv[x])); if (k) out.push({ label, url: dv[k] }); };
+  add('Road + driver', 'dual_facing_enhanced_url', 'dual_facing_plain_url');
+  add('Road', 'front_facing_enhanced_url', 'front_facing_plain_url', 'front_facing_enhanced_ai_viz_url');
+  add('Driver', 'driver_facing_enhanced_url', 'driver_facing_plain_url');
+  return out;
+}
 function findMediaUrl(obj, depth) {
   if (!obj || depth > 4) return null;
   if (typeof obj === 'string') return /^https?:\/\//.test(obj) && /mp4|video|media|download/i.test(obj) ? obj : null;
@@ -3725,7 +3741,7 @@ async function syncMotiveSafetyEvents(days) {
   const put = ev => { if (!store.events[ev.id]) { added++; newIds.push(ev.id); } store.events[ev.id] = Object.assign({}, store.events[ev.id] || {}, ev); };
   try {
     try {
-      const perf = await motiveGetAll('/v2/driver_performance_events', { start_date: start, end_date: end }, 'driver_performance_events');
+      const perf = await motiveGetAll('/v2/driver_performance_events', { start_date: start, end_date: end, media_required: 'true' }, 'driver_performance_events');
       perf.forEach(e => {
         if (!e || e.id == null || !e.start_time) return;
         const v = unwrapMotive(e.vehicle) || {};
@@ -3733,7 +3749,10 @@ async function syncMotiveSafetyEvents(days) {
           vehicleId: v.id != null ? String(v.id) : null, vehicleNumber: v.number || '', vin: v.vin || '',
           maxSpeedMph: e.max_speed != null ? Math.round(Number(e.max_speed)) : null, severity: e.severity || null,
           location: e.location || '', lat: e.lat || null, lon: e.lon || null,
-          mediaUrl: findMediaUrl(e.camera_media || e.media || null, 0), coachingStatus: e.coaching_status || null });
+          mediaUrl: findMediaUrl(e.camera_media || e.media || null, 0), coachingStatus: e.coaching_status || null,
+          // Dashcam clip: Motive's video links expire, so only what's needed
+          // to fetch fresh ones is kept (see /driving-safety/:id/video).
+          camera: storeCameraMedia(e.camera_media) });
       });
     } catch (err) { errors.push(err.message); }
     try {
@@ -3873,6 +3892,30 @@ app.post('/api/admin/driving-safety/sync', requireAuth, async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 // Void, reassign, or put back (status 'clear').
+// Fresh dashcam video links for one Motive event. Motive's links expire, so
+// they're fetched when someone presses Watch, not stored.
+app.get('/api/admin/driving-safety/:id/video', requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!/^p\d+$/.test(id)) return res.json({ videos: [], reason: 'Motive doesn\u2019t record dashcam video for speeding alerts \u2014 only for dashcam events like hard braking, phone use or following distance.' });
+    const store = JSON.parse(await redis.get(SAFETY_EVENTS_KEY) || '{}');
+    const ev = ((store && store.events) || {})[id];
+    if (!ev) return res.status(404).json({ error: 'Event not found.' });
+    const day = easternDateFromMs(Date.parse(ev.at));
+    const params = { start_date: easternDateFromMs(Date.parse(ev.at) - 864e5), end_date: easternDateFromMs(Date.parse(ev.at) + 864e5), media_required: 'true' };
+    if (ev.vehicleId) params['vehicle_ids[]'] = ev.vehicleId;
+    const list = await motiveGetAll('/v2/driver_performance_events', params, 'driver_performance_events');
+    const hit = list.find(e => 'p' + e.id === id);
+    if (!hit) return res.json({ videos: [], reason: 'Motive didn\u2019t return this event (' + day + ').' });
+    const videos = pickMotiveVideos(hit.camera_media);
+    const cm = unwrapMotive(hit.camera_media) || {};
+    if (!videos.length) console.log(`[driving-safety] no video for ${id}: camera_media ${JSON.stringify(cm ? { available: cm.available, cam_positions: cm.cam_positions, keys: Object.keys(cm.downloadable_videos || {}) } : null)}`);
+    res.json({ videos, reason: videos.length ? '' : cm.available ? 'Motive has a clip for this event but hasn\u2019t made it downloadable yet \u2014 try again later, or open it in Motive.' : 'No dashcam video was recorded for this event.' });
+  } catch (err) {
+    console.error('Driving safety video failed:', err.message);
+    res.status(502).json({ error: 'Could not get the video from Motive.' });
+  }
+});
 app.post('/api/admin/driving-safety/:id/review', requireAuth, async (req, res) => {
   try {
     const { status, reassignTo, note } = req.body || {};

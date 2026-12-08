@@ -37952,16 +37952,38 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
           <div><strong>${dsEsc(e.label)}</strong> ${detail ? `<span style="color:var(--muted); font-size:13px;">${dsEsc(detail)}</span>` : ''} ${badge}</div>
           <div style="font-size:13px; margin-top:2px;">${t.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} ${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} \u00b7 ${dsEsc(e.truckName || 'Unknown truck')}${e.location ? ' \u00b7 ' + dsEsc(e.location) : ''}</div>
           <div style="font-size:13px; margin-top:2px;">Driver: ${e.driver ? `<strong>${dsEsc(e.driver)}</strong> <span style="color:var(--muted);">(${dsEsc(dsHow(e))})</span>` : '<span style="color:#b3261e;">no Pre-Trip for this truck that day</span>'}</div>
+          <div class="ds-player" style="display:none; margin-top:8px;"></div>
           ${decided}${e.review && e.review.note ? `<div style="font-size:12px; color:${e.outcome === 'fail' ? '#8a1f17' : 'var(--muted)'}; margin-top:2px;">${e.outcome === 'fail' ? 'Reason' : 'Note'}: ${dsEsc(e.review.note)}</div>` : ''}
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-          ${e.mediaUrl ? `<a href="${dsEsc(e.mediaUrl)}" target="_blank" rel="noopener" style="font-size:12.5px; font-weight:700;">Video \u2197</a>` : ''}
+          ${/^p/.test(e.id) && e.camera !== null ? `<button type="button" class="ds-video" style="padding:5px 12px; font-size:12.5px; font-weight:700; border-radius:6px; border:1px solid var(--charcoal); background:var(--charcoal); color:#fff; cursor:pointer;">\u25b6 Watch${e.camera && e.camera.durationSec ? ' (' + Math.round(e.camera.durationSec) + 's)' : ''}</button>` : ''}
           ${e.eligible && !e.outcome ? `<select class="ds-who" style="padding:4px 6px; font-size:12.5px; max-width:170px;"><option value="">Move to\u2026</option>${opts}</select>
           <button type="button" class="ds-act" data-act="pass" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #00612C; background:#fff; color:#00612C; cursor:pointer;">Pass</button>
           <button type="button" class="ds-act" data-act="fail" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #B3261E; background:#fff; color:#B3261E; cursor:pointer;">Fail</button>` : ''}
           ${e.review ? `<button type="button" class="ds-act" data-act="clear" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Undo</button>` : ''}
         </div></div>`;
     }).join('');
+    // Dashcam video: fresh links from Motive each time (theirs expire).
+    list.querySelectorAll('.ds-video').forEach(b => b.addEventListener('click', async () => {
+      const row = b.closest('.ds-row'), box = row.querySelector('.ds-player');
+      if(box.style.display === 'block'){ box.querySelectorAll('video').forEach(v => v.pause()); box.style.display = 'none'; return; }
+      box.style.display = 'block'; box.innerHTML = '<span class="form-note" style="margin:0;">Getting the video from Motive\u2026</span>';
+      try{
+        const r = await fetch(`${API_BASE}/api/admin/driving-safety/${encodeURIComponent(row.dataset.id)}/video`, { headers: authHeaders() });
+        if(handleAuthFailure(r)) return;
+        const d = await r.json().catch(() => ({}));
+        if(!r.ok) throw new Error(d.error || 'Could not get the video.');
+        if(!(d.videos || []).length){ box.innerHTML = `<span class="form-note" style="margin:0;">${dsEsc(d.reason || 'No video for this event.')}</span>`; return; }
+        const tabs = d.videos.length > 1 ? `<div style="display:flex; gap:6px; margin-bottom:6px;">${d.videos.map((v, i) => `<button type="button" class="ds-vtab" data-i="${i}" style="padding:3px 10px; font-size:12px; border-radius:12px; border:1px solid var(--line); background:${i ? '#fff' : 'var(--charcoal)'}; color:${i ? 'var(--charcoal)' : '#fff'}; cursor:pointer;">${dsEsc(v.label)}</button>`).join('')}</div>` : '';
+        box.innerHTML = tabs + `<video controls autoplay playsinline style="width:100%; max-width:640px; border-radius:8px; background:#000;" src="${dsEsc(d.videos[0].url)}"></video>
+          <div style="font-size:11.5px; color:var(--muted); margin-top:3px;"><a href="${dsEsc(d.videos[0].url)}" target="_blank" rel="noopener" class="ds-vdl">Open / download</a> \u00b7 the link expires after a while; press Watch again for a fresh one.</div>`;
+        box.querySelectorAll('.ds-vtab').forEach(t => t.addEventListener('click', () => {
+          const v = d.videos[Number(t.dataset.i)], vid = box.querySelector('video');
+          vid.src = v.url; vid.play().catch(() => {}); box.querySelector('.ds-vdl').href = v.url;
+          box.querySelectorAll('.ds-vtab').forEach(x => { const on = x === t; x.style.background = on ? 'var(--charcoal)' : '#fff'; x.style.color = on ? '#fff' : 'var(--charcoal)'; });
+        }));
+      }catch(err){ box.innerHTML = `<span class="status-msg err" style="margin:0;">${dsEsc(err.message)}</span>`; }
+    }));
     list.querySelectorAll('.ds-row').forEach(row => {
       const send = async body => {
         const r = await fetch(`${API_BASE}/api/admin/driving-safety/${encodeURIComponent(row.dataset.id)}/review`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body) });
