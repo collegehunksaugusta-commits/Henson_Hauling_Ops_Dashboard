@@ -8694,7 +8694,7 @@ app.get('/api/admin/team-texts/people', requireAuth, requireAdmin, async (req, r
 app.get('/api/admin/team-texts', requireAuth, requireAdmin, async (req, res) => {
   try {
     const sent = JSON.parse(await redis.get(TT_LOG_KEY) || '[]').slice(-60).reverse();
-    for (const e of sent) if (e.survey) { const sv = e.survey; e.survey = { type: sv.type, options: ttSurveyChoices(sv), anonymous: !!sv.anonymous, closed: !!sv.closed }; e.results = await ttSurveyResults({ ...e, survey: sv }, true); }
+    for (const e of sent) if (e.survey) { const sv = e.survey; e.survey = { type: sv.type, options: ttSurveyChoices(sv), anonymous: !!sv.anonymous, closed: !!sv.closed, noteLabel: sv.noteLabel || '' }; e.results = await ttSurveyResults({ ...e, survey: sv }, true); }
     const inbox = JSON.parse(await redis.get(TT_INBOX_KEY) || '[]').slice(-200).reverse();
     res.json({ configured: twilioReady(), sent, inbox, unread: inbox.filter(m => !m.read).length });
   } catch (err) { res.status(500).json({ error: 'Could not load messages.' }); }
@@ -8736,6 +8736,7 @@ function ttSurveyTail(sv) {
   if (!sv) return '';
   const anon = sv.anonymous ? ' Your answer is anonymous.' : '';
   if (sv.type === 'yn') return `\n\nReply Y for Yes or N for No.${anon}`;
+  if (sv.type === 'signup') return `\n\nFirst come, first served \u2014 each one can only be taken once. Reply with a letter${sv.noteLabel ? ', then ' + sv.noteLabel : ''} (e.g. "B${sv.noteLabel ? ' \u2026' : ''}"), or pick in the HUNK Portal to see what\u2019s still open:\n${(sv.options || []).map(o => `${o.key}) ${o.label}`).join('\n')}`;
   return `\n\nReply with a letter:\n${(sv.options || []).map(o => `${o.key}) ${o.label}`).join('\n')}${anon ? '\n' + anon.trim() : ''}`;
 }
 function ttSurveyChoices(sv) { return sv.type === 'yn' ? [{ key: 'Y', label: 'Yes' }, { key: 'N', label: 'No' }] : (sv.options || []); }
@@ -8758,6 +8759,54 @@ function ttSurveyParse(sv, text) {
   const exact = opts.find(o => o.label.trim().toLowerCase() === t.toLowerCase());
   return exact ? exact.key : null;
 }
+// ---- Sign-up surveys ----
+// type 'signup': each choice can be claimed by one person (first come, first
+// served) plus an optional note (instructions in sv.noteLabel). Claims live
+// in a Redis hash, option key -> person; HSETNX makes the claim atomic so two
+// people can't take the same spot at once.
+const TT_SIGNUP_PREFIX = 'team-text-signup-';
+// A texted answer: the letter (first word) and the rest as the note.
+function ttSignupParse(sv, text) {
+  const t = String(text || '').trim();
+  const m = /^\(?([A-Za-z])(?:\)|\b)[\s,.:;\-)]*([\s\S]*)$/.exec(t);
+  const opts = sv.options || [];
+  if (m && opts.some(o => o.key === m[1].toUpperCase())) return { key: m[1].toUpperCase(), note: m[2].trim() };
+  const exact = opts.find(o => o.label.trim().toLowerCase() === t.toLowerCase());
+  return exact ? { key: exact.key, note: '' } : null;
+}
+async function ttSignupClaims(entry) {
+  const raw = await redis.hgetall(TT_SIGNUP_PREFIX + entry.id) || {};
+  const out = {}; for (const k of Object.keys(raw)) { try { out[k] = JSON.parse(raw[k]); } catch (e) {} }
+  return out;
+}
+// Claims (or changes to) a spot, or gives it up when choice is null.
+// Returns { ok } or { taken: true }.
+async function ttSignupClaim(entry, name, phone, choice, note, via) {
+  const sv = entry.survey, who = ttSurveyWho(sv, name, phone), hk = TT_SIGNUP_PREFIX + entry.id;
+  const prevRaw = await redis.hget(TT_SURVEY_PREFIX + entry.id, who);
+  const prev = prevRaw ? JSON.parse(prevRaw) : null;
+  const release = async key => { const cur = await redis.hget(hk, key); if (cur && JSON.parse(cur).who === who) await redis.hdel(hk, key); };
+  if (!choice) {
+    if (prev && prev.choice) await release(prev.choice);
+    await redis.hdel(TT_SURVEY_PREFIX + entry.id, who);
+    return { ok: true };
+  }
+  if (!prev || prev.choice !== choice) {
+    const got = await redis.hsetnx(hk, choice, JSON.stringify({ who, name: name || '', at: new Date().toISOString() }));
+    if (!got) { const cur = await redis.hget(hk, choice); if (!cur || JSON.parse(cur).who !== who) return { taken: true }; }
+    if (prev && prev.choice) await release(prev.choice);
+  }
+  const rec = { choice, note: String(note || '').trim().slice(0, 500), at: new Date().toISOString(), via, name: name || '', phone: phone || '' };
+  await redis.hset(TT_SURVEY_PREFIX + entry.id, who, JSON.stringify(rec));
+  return { ok: true };
+}
+// What one person sees: the open spots plus their own.
+async function ttSignupForCrew(entry, name, phone) {
+  const sv = entry.survey, who = ttSurveyWho(sv, name, phone), claims = await ttSignupClaims(entry);
+  const v = await redis.hget(TT_SURVEY_PREFIX + entry.id, who); const my = v ? JSON.parse(v) : null;
+  return { type: 'signup', noteLabel: sv.noteLabel || '', closed: !!sv.closed, anonymous: false, myAnswer: my ? my.choice : null, myNote: my ? my.note || '' : '',
+    options: ttSurveyChoices(sv).filter(o => !claims[o.key] || claims[o.key].who === who), total: (sv.options || []).length };
+}
 function ttSurveyWho(sv, name, phone) {
   const id = name ? 'n:' + nameCoreKey(name) : 'p:' + String(phone || '');
   return sv.anonymous ? 'h:' + crypto.createHash('sha256').update(String(sv.salt || '') + '|' + id).digest('hex').slice(0, 32) : id;
@@ -8777,8 +8826,9 @@ async function ttSurveyResults(entry, withNames) {
   const counts = choices.map(c => ({ key: c.key, label: c.label, count: answers.filter(a => a.choice === c.key).length, names: [] }));
   const recips = (entry.recipients || []).filter(r => !/failed|undelivered/.test(r.status || ''));
   const out = { type: sv.type, anonymous: !!sv.anonymous, closed: !!sv.closed, counts, answered: answers.length, sentTo: recips.length };
+  if (sv.type === 'signup') { out.noteLabel = sv.noteLabel || ''; out.open = counts.filter(c => !c.count).length; }
   if (!sv.anonymous && withNames) {
-    answers.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(a => { const c = counts.find(x => x.key === a.choice); if (c) c.names.push({ name: a.name || prettyPhone(a.phone || ''), at: a.at, via: a.via }); });
+    answers.slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach(a => { const c = counts.find(x => x.key === a.choice); if (c) c.names.push({ name: a.name || prettyPhone(a.phone || ''), at: a.at, via: a.via, note: a.note || '' }); });
     const done = new Set(answers.map(a => a.name ? 'n:' + nameCoreKey(a.name) : 'p:' + a.phone));
     out.waiting = recips.filter(r => !done.has('n:' + nameCoreKey(r.name || '')) && !done.has('p:' + r.phone)).map(r => r.name);
   }
@@ -8817,6 +8867,7 @@ app.get('/api/crew/team-threads', async (req, res) => {
       const e = sent.find(x => x.id === th.id);
       if (!e || !e.survey) continue;
       const mine = (e.recipients || []).find(r => nameCoreKey(r.name || '') === myKey) || {};
+      if (e.survey.type === 'signup') { try { th.survey = await ttSignupForCrew(e, me, mine.phone); } catch (err) {} continue; }
       let my = null;
       try { const v = await redis.hget(TT_SURVEY_PREFIX + e.id, ttSurveyWho(e.survey, me, mine.phone)); my = v ? JSON.parse(v).choice : null; } catch (err) {}
       th.survey = { type: e.survey.type, options: ttSurveyChoices(e.survey), anonymous: !!e.survey.anonymous, closed: !!e.survey.closed, myAnswer: my };
@@ -8856,6 +8907,14 @@ app.post('/api/crew/team-threads/:id/answer', async (req, res) => {
     const mine = entry && (entry.recipients || []).find(r => nameCoreKey(r.name || '') === nameCoreKey(me));
     if (!mine || !entry.survey) return res.status(404).json({ error: 'That survey wasn\u2019t sent to you.' });
     if (entry.survey.closed) return res.status(400).json({ error: 'This survey is closed.' });
+    if (entry.survey.type === 'signup') {
+      const b = req.body || {}, key = b.cancel ? null : String(b.choice || '').toUpperCase();
+      if (key && !ttSurveyChoices(entry.survey).some(c => c.key === key)) return res.status(400).json({ error: 'Pick one of the choices.' });
+      const r = await ttSignupClaim(entry, me, mine.phone, key, b.note, 'app');
+      if (r.taken) return res.status(409).json({ error: 'Someone just took that one \u2014 pick another.' });
+      console.log(`[team-texts] sign-up on ${entry.id} from ${me}: ${key || 'gave up spot'} (app)`);
+      return res.json({ ok: true });
+    }
     const choice = String((req.body || {}).choice || '').toUpperCase();
     if (!ttSurveyChoices(entry.survey).some(c => c.key === choice)) return res.status(400).json({ error: 'Pick one of the answers.' });
     await ttSurveyRecord(entry, me, mine.phone, choice, 'app');
@@ -8872,6 +8931,17 @@ app.post('/api/admin/team-texts/:id/survey', requireAuth, requireAdmin, async (r
     entry.survey.closed = !!(req.body || {}).closed;
     await redis.set(TT_LOG_KEY, JSON.stringify(log));
     res.json({ ok: true, closed: entry.survey.closed });
+  } catch (err) { res.status(500).json({ error: 'Could not save.' }); }
+});
+// The office frees a sign-up spot (someone can't make it).
+app.post('/api/admin/team-texts/:id/signup-release', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const entry = JSON.parse(await redis.get(TT_LOG_KEY) || '[]').find(x => x.id === req.params.id);
+    if (!entry || !entry.survey || entry.survey.type !== 'signup') return res.status(404).json({ error: 'Sign-up not found.' });
+    const key = String((req.body || {}).key || '').toUpperCase();
+    const cur = await redis.hget(TT_SIGNUP_PREFIX + entry.id, key);
+    if (cur) { await redis.hdel(TT_SIGNUP_PREFIX + entry.id, key); await redis.hdel(TT_SURVEY_PREFIX + entry.id, JSON.parse(cur).who); }
+    res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Could not save.' }); }
 });
 app.post('/api/admin/team-texts/read', requireAuth, requireAdmin, async (req, res) => {
@@ -8895,11 +8965,13 @@ app.post('/api/admin/team-texts/send', requireAuth, requireAdmin, async (req, re
     const sIn = (req.body || {}).survey;
     if (sIn) {
       if (!message) return res.status(400).json({ error: 'Type the survey question first.' });
-      const type = sIn.type === 'choice' ? 'choice' : 'yn';
-      const labels = type === 'choice' ? (Array.isArray(sIn.options) ? sIn.options : []).map(x => String(x || '').trim().slice(0, 80)).filter(Boolean) : [];
+      const type = ['choice', 'signup'].includes(sIn.type) ? sIn.type : 'yn';
+      const labels = type !== 'yn' ? (Array.isArray(sIn.options) ? sIn.options : []).map(x => String(x || '').trim().slice(0, 80)).filter(Boolean) : [];
       if (type === 'choice' && labels.length < 2) return res.status(400).json({ error: 'Add at least two answer choices.' });
+      if (type === 'signup' && !labels.length) return res.status(400).json({ error: 'Add at least one choice to sign up for.' });
       if (labels.length > 26) return res.status(400).json({ error: 'Up to 26 answer choices (A\u2013Z).' });
-      survey = { type, options: labels.map((label, i) => ({ key: String.fromCharCode(65 + i), label })), anonymous: !!sIn.anonymous, closed: false, salt: crypto.randomBytes(16).toString('hex') };
+      survey = { type, options: labels.map((label, i) => ({ key: String.fromCharCode(65 + i), label })), anonymous: type !== 'signup' && !!sIn.anonymous, closed: false, salt: crypto.randomBytes(16).toString('hex') };
+      if (type === 'signup') survey.noteLabel = String(sIn.noteLabel || '').trim().slice(0, 200);
     }
     const people = (await teamTextPeople()).filter(p => audience === 'captains' ? p.captain : audience === 'wingmen' ? p.wingman : audience === 'custom' ? picked.has(p.name) : true);
     // Only employees who agreed to texts in the HUNK Portal.
@@ -8965,7 +9037,21 @@ app.post('/api/twilio/inbound', async (req, res) => {
     // opt-in keyword for someone who's already receiving texts.
     if (!o.has(from) && !/^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|START|UNSTOP|HELP|INFO)$/.test(word)) {
       const sEntry = ttSurveyForPhone(JSON.parse(await redis.get(TT_LOG_KEY) || '[]'), from);
-      const choice = sEntry ? ttSurveyParse(sEntry.survey, text) : null;
+      // Sign-up: claim the spot and text back whether they got it.
+      const su = sEntry && sEntry.survey.type === 'signup' ? ttSignupParse(sEntry.survey, text) : null;
+      if (su) {
+        const r = await ttSignupClaim(sEntry, person ? person.name : '', from, su.key, su.note, 'text');
+        const label = ((sEntry.survey.options || []).find(o => o.key === su.key) || {}).label || su.key;
+        let back;
+        if (r.taken) {
+          const claims = await ttSignupClaims(sEntry), open = (sEntry.survey.options || []).filter(o => !claims[o.key]);
+          back = open.length ? `Sorry, ${su.key}) ${label} is already taken. Still open:\n${open.map(o => `${o.key}) ${o.label}`).join('\n')}\nReply with another letter.` : `Sorry, ${su.key}) ${label} is already taken, and every spot is now full.`;
+        } else back = `You\u2019re signed up: ${su.key}) ${label}.${su.note ? `\nNoted: ${su.note.slice(0, 200)}` : ''}\nTo change it, reply with another letter.`;
+        console.log(`[team-texts] sign-up on ${sEntry.id} from ${person ? person.name : prettyPhone(from)}: ${su.key}${r.taken ? ' (taken)' : ''} (text)`);
+        if (twilioReady()) twilioSend(from, back).catch(e => console.error('Sign-up reply failed:', e.message));
+        return;
+      }
+      const choice = sEntry && sEntry.survey.type !== 'signup' ? ttSurveyParse(sEntry.survey, text) : null;
       if (choice) {
         await ttSurveyRecord(sEntry, person ? person.name : '', from, choice, 'text');
         console.log(`[team-texts] survey answer on ${sEntry.id}${sEntry.survey.anonymous ? '' : ' from ' + (person ? person.name : prettyPhone(from))} (text)`);
