@@ -7774,6 +7774,132 @@ const SAFETY_LESSON_DEFAULTS = [
       { q: 'What does G.O.A.L. stand for?', options: ['Go On And Leave', 'Get Out And Look', 'Glance Over At Lights'], correct: 1, why: 'Get out and walk around before you back.' },
       { q: 'While backing, you lose sight of your spotter in the mirror. What do you do?', options: ['Keep going slowly', 'Stop until you can see them again', 'Honk and keep going'], correct: 1, why: 'No spotter in sight means stop.' },
       { q: 'When parking at a job, it’s best to:', options: ['Park so you can pull forward to leave', 'Back in as far as possible every time', 'Park on the lawn'], correct: 0, why: 'Avoiding a back-up is the safest back-up.' }
+    ] },
+  { id: 'sl_clearance', title: 'Know Your Height: Low Clearance', topic: 'Overhead clearance', order: 8,
+    motiveTypes: [],
+    source: 'FMCSA / state CDL manual guidance on overhead clearance; NIOSH Center for Motor Vehicle Safety',
+    screens: [
+      { heading: 'Cars fit. Your truck might not.', body: 'A box truck is usually 11 to 13½ feet tall. Drive-thrus, parking garages, hotel and gas station canopies, low bridges and apartment carports are built for cars. Hitting one tears the roof off the box, and it happens at low speed.' },
+      { heading: 'Know your number', body: 'Your truck’s height should be on a sticker in the cab. Know it before you leave the shop. If you can’t find the sticker, ask the office.' },
+      { heading: 'Don’t trust the sign — or the GPS', body: 'Posted clearances can be off after repaving or snow. Phone GPS apps are made for cars and will route you under a low bridge or into a garage. If it looks close, stop, get out and look, or send your Wingman to check.' },
+      { heading: 'Watch above you on jobs', body: 'Tree limbs, power and cable lines, gutters, porch roofs and carports are just as dangerous at a customer’s house. Have your Wingman spot you whenever you pull in close.' }
+    ],
+    quiz: [
+      { q: 'A drive-thru sign says the clearance is 10 feet. Your truck is 12½ feet. What do you do?', options: ['Go slow and see if it fits', 'Don’t go through — park and walk in', 'Let some air out of the tires'], correct: 1, why: 'If the number is under your height, don’t try it. Park and walk in.' },
+      { q: 'Your phone GPS is sending you under a bridge marked 11\'8". Your truck is 12\'6". What do you do?', options: ['Trust the GPS — it knows the route', 'Find another way around before you reach the bridge', 'Duck down and go slow'], correct: 1, why: 'Car GPS doesn’t know how tall you are. The sign wins. Re-route early.' },
+      { q: 'At a customer’s house there are low tree limbs over the driveway. What’s the safest move?', options: ['Back in quickly before they notice', 'Have your Wingman spot you, or park on the street', 'Drive through — branches bend'], correct: 1, why: 'Use a spotter, or don’t pull in. Branches can crack the box and the customer’s tree.' }
+    ] },
+  { id: 'sl_load', title: 'Secure the Load', topic: 'Cargo securement', order: 9,
+    motiveTypes: [],
+    source: 'FMCSA cargo securement rules (49 CFR 393 Subpart I); Georgia unsecured load law',
+    screens: [
+      { heading: 'Loose loads cause crashes', body: 'Things that fall or blow out of a truck hit the cars behind you. Georgia law requires every load to be secured so nothing drops, shifts, leaks or blows off. The driver gets the ticket — and the company owns the damage.' },
+      { heading: 'Moves: load tight, strap every tier', body: 'Heavy items go on the floor against the front wall. Build tight tiers, fill the gaps with pads or boxes, and strap every section to the rails. Nothing should be able to slide, tip or fall when the doors open.' },
+      { heading: 'Junk: tarp it or close it', body: 'Open loads get a tarp, strapped down tight. Loose trash, insulation, branches and boxes are what blow out first. Put heavy items low and toward the front.' },
+      { heading: 'Check before you roll', body: 'Walk around the truck before you leave every stop: door latched, ramp stowed, straps tight, tarp holding. Recheck after the first few miles — loads settle.' }
+    ],
+    quiz: [
+      { q: 'Where should the heaviest items go when loading a move?', options: ['On top so they hold everything down', 'On the floor, against the front wall', 'Near the doors so they unload first'], correct: 1, why: 'Heavy and low, at the front, keeps the truck stable and the load from shifting.' },
+      { q: 'Your open junk load has loose insulation and branches on top. What do you do before driving?', options: ['Drive slower', 'Tarp it and strap the tarp tight', 'Nothing — it’s heavy enough'], correct: 1, why: 'Light debris blows out first. Tarp and strap it.' },
+      { q: 'When should you check your straps and doors?', options: ['Only at the start of the day', 'Before leaving every stop, and again after the first few miles', 'Only if something sounds loose'], correct: 1, why: 'Loads settle and straps loosen. Check every stop and recheck early in the drive.' }
+    ] },
+  { id: 'sl_blindspots', title: 'Blind Spots and Right Turns', topic: 'Mirrors and turning', order: 10,
+    motiveTypes: [],
+    source: 'FMCSA “No-Zone” guidance; state CDL manual guidance on turning and mirrors',
+    screens: [
+      { heading: 'Your truck has big blind spots', body: 'Right behind the truck, right in front of the hood, and along both sides — especially the right side — are No-Zones. A whole car can sit there and you won’t see it in a glance.' },
+      { heading: 'Check mirrors constantly', body: 'Scan your mirrors every 5–8 seconds, and every time before you change lanes, turn, slow down or merge. Signal early, then look again before you move.' },
+      { heading: 'Right turns: go straight, then turn', body: 'Stay in the right lane and keep the back of the truck close to the curb so no one can squeeze in on your right. Go a little further into the intersection before you start the turn. Don’t swing left first — that opens a gap for a car or bike to slip in.' },
+      { heading: 'Watch for people', body: 'Bikes, scooters and people walking can be right beside you at a turn. Take the turn slowly and check the right mirror all the way through.' }
+    ],
+    quiz: [
+      { q: 'You’re making a tight right turn. What’s the right way to do it?', options: ['Swing into the left lane first to make room', 'Stay in the right lane, pull further into the intersection, then turn', 'Turn fast to get it over with'], correct: 1, why: 'Swinging left opens a gap on your right. Stay right, go deeper, then turn.' },
+      { q: 'How often should you check your mirrors while driving?', options: ['Every 5–8 seconds and before every lane change or turn', 'Only when changing lanes', 'Once a minute'], correct: 0, why: 'Traffic around a truck changes constantly. Keep scanning.' },
+      { q: 'Where is the biggest blind spot on your truck?', options: ['Directly in front of the bumper only', 'Along the right side and directly behind', 'There isn’t one if the mirrors are set right'], correct: 1, why: 'The right side and the area behind the truck are the largest No-Zones. Mirrors help but don’t cover everything.' }
+    ] },
+  { id: 'sl_neighborhoods', title: 'Neighborhoods and Job Sites', topic: 'Residential driving', order: 11,
+    motiveTypes: [],
+    source: 'NIOSH Center for Motor Vehicle Safety; NHTSA pedestrian and child safety guidance',
+    screens: [
+      { heading: 'Slow down where people live', body: 'Most of our stops are on narrow streets with parked cars, kids, pets, mailboxes and people backing out of driveways. Drive below the limit and be ready to stop.' },
+      { heading: 'Kids and pets move fast', body: 'A ball in the street means a kid is coming next. Before you pull away from any stop, walk around the truck or have your Wingman check — kids and pets like to hide behind and under trucks.' },
+      { heading: 'Park smart', body: 'Park where you don’t block driveways, mailboxes or fire hydrants, and keep the truck off soft grass and septic areas unless the customer says it’s OK. Set the parking brake and use your flashers.' },
+      { heading: 'You represent us', body: 'Neighbors watch the truck. Driving slow and parking right is the best advertising we have.' }
+    ],
+    quiz: [
+      { q: 'A ball rolls into the street ahead of you. What should you expect?', options: ['Nothing — keep going', 'A child may run out after it — slow down and get ready to stop', 'Honk so they know you’re coming'], correct: 1, why: 'Where there’s a ball there’s usually a kid. Slow down and be ready to stop.' },
+      { q: 'What should happen before you pull away from a customer’s house?', options: ['A walk-around, or your Wingman checks around the truck', 'Just check the mirrors', 'Honk twice'], correct: 0, why: 'Mirrors can’t see under or right behind the truck. Walk around or have someone check.' },
+      { q: 'The customer’s yard is soft after rain. Where do you park?', options: ['On the lawn closest to the door', 'On the street or driveway unless the customer OKs the yard', 'Wherever is fastest'], correct: 1, why: 'Ruts in a lawn or a cracked septic tank are on us. Stay on hard surfaces unless they say it’s fine.' }
+    ] },
+  { id: 'sl_crash', title: 'If You Have a Crash', topic: 'Crash procedure', order: 12,
+    motiveTypes: ['crash'],
+    source: 'Georgia crash reporting law (O.C.G.A. 40-6-270 to 40-6-273); NHTSA and insurance industry guidance',
+    screens: [
+      { heading: '1. Stop and get safe', body: 'Always stop — leaving the scene is a crime. Turn on your flashers. If you can move the truck out of traffic safely, do. Check yourself, your Wingman, and the other people involved.' },
+      { heading: '2. Call 911, then the office', body: 'Call 911 if anyone is hurt or a vehicle can’t be driven. Georgia requires police to be notified when anyone is hurt or damage is over $500 — that’s almost every crash with a truck. Then call the office right away.' },
+      { heading: '3. Take photos and get info', body: 'Photograph every vehicle, the damage, the plates, the road, and the scene from several angles. Get the other driver’s name, phone, license, insurance and plate. Get names and numbers of witnesses.' },
+      { heading: '4. Stay calm. Don’t argue or admit fault.', body: 'Be polite and stick to the facts with police. Don’t say “it was my fault” or promise to pay — let the insurance companies sort it out. If you hit a parked car or property and no one is there, leave a note with your name and the company number, and call the office.' }
+    ],
+    quiz: [
+      { q: 'You bump a parked car in a lot and nobody is around. What do you do?', options: ['Drive away — it was just a scratch', 'Leave a note with your name and the company number, take photos, and call the office', 'Wait 5 minutes, then leave'], correct: 1, why: 'Leaving without a note is hit-and-run. Leave a note, photograph it, call the office.' },
+      { q: 'After a crash, the other driver asks if it was your fault. What do you say?', options: ['“Yes, I’m sorry, I’ll pay for it.”', 'Stick to the facts and let police and insurance decide fault', 'Argue that it was their fault'], correct: 1, why: 'Stay calm and factual. Fault is decided by police and insurance, not at the scene.' },
+      { q: 'What is the first thing to do right after a crash?', options: ['Call the office', 'Stop, turn on your flashers, and make sure everyone is safe', 'Take photos'], correct: 1, why: 'Safety first. Then 911 if needed, then the office, then photos and info.' }
+    ] },
+  { id: 'sl_weather', title: 'Rain, Fog and Bad Weather', topic: 'Weather', order: 13,
+    motiveTypes: [],
+    source: 'FMCSA / state CDL manual guidance on adverse conditions; Georgia headlight law (O.C.G.A. 40-8-20)',
+    screens: [
+      { heading: 'Wet roads double the risk', body: 'Rain lifts oil off the road — the first few minutes of a shower are the slickest. A loaded truck needs much more room to stop on wet pavement. Slow down by about a third and double your following distance.' },
+      { heading: 'Hydroplaning', body: 'At higher speeds, standing water can lift your tires off the road. If the steering suddenly feels light, ease off the gas, keep the wheel straight and don’t slam the brakes. Slow down before you reach big puddles.' },
+      { heading: 'Lights on', body: 'Georgia law requires headlights whenever it’s raining. In fog, use low beams — high beams reflect back and blind you.' },
+      { heading: 'Wind and storms', body: 'A tall empty box truck catches wind like a sail. In strong crosswinds or heavy storms, slow way down, keep both hands on the wheel, and pull over somewhere safe if you can’t see. Call the office — no job is worth it.' }
+    ],
+    quiz: [
+      { q: 'It just started raining after a dry week. When is the road the slickest?', options: ['After an hour of rain', 'In the first few minutes', 'It doesn’t matter'], correct: 1, why: 'The first rain lifts oil and grime off the road. Be extra careful early.' },
+      { q: 'Your steering suddenly feels light on a wet highway. What do you do?', options: ['Slam the brakes', 'Ease off the gas, keep the wheel straight, don’t brake hard', 'Turn the wheel sharply'], correct: 1, why: 'That’s hydroplaning. Let the truck slow down until the tires grip again.' },
+      { q: 'Which lights should you use in thick fog?', options: ['High beams', 'Low beams', 'Just your flashers'], correct: 1, why: 'High beams reflect off fog and make it harder to see.' }
+    ] },
+  { id: 'sl_weight', title: 'Don’t Overload the Truck', topic: 'Weight limits', order: 14,
+    motiveTypes: [],
+    source: 'FMCSA vehicle weight rating guidance (GVWR, 49 CFR 390.5); tire and brake load guidance',
+    screens: [
+      { heading: 'Every truck has a limit', body: 'The Gross Vehicle Weight Rating (GVWR) is on the sticker in the driver’s door jamb. That’s the most the truck can weigh — truck, fuel, crew and load together. Over it, the brakes, tires and springs aren’t built for the weight.' },
+      { heading: 'Some junk is very heavy', body: 'Concrete, brick, dirt, roofing shingles, tile and wet yard waste are much heavier than they look. A cubic yard of concrete weighs around 4,000 pounds. A truck that looks half full can already be overweight.' },
+      { heading: 'Heavy changes how it drives', body: 'An overloaded truck takes longer to stop, leans more in turns, and can blow a tire. Load heavy material low and spread it over the axles, not all at the back.' },
+      { heading: 'When in doubt, call', body: 'If a job has a lot of heavy material, call the office before loading it all. Splitting it into two trips costs less than a crash or a blown tire.' }
+    ],
+    quiz: [
+      { q: 'Where do you find the truck’s weight limit (GVWR)?', options: ['On the sticker in the driver’s door jamb', 'On the registration only', 'There isn’t one for box trucks'], correct: 0, why: 'The GVWR is on the door-jamb sticker. Know it.' },
+      { q: 'A customer has a big pile of broken concrete. What do you do?', options: ['Fill the truck to the top', 'Call the office first — it may need more than one trip', 'Put it all at the very back'], correct: 1, why: 'Concrete is extremely heavy. Check before loading so the truck isn’t overweight.' },
+      { q: 'What does an overloaded truck do?', options: ['Drives the same', 'Takes longer to stop and can blow a tire', 'Gets better traction'], correct: 1, why: 'Extra weight means longer stopping, more lean in turns and more stress on the tires.' }
+    ] },
+  { id: 'sl_rail_workzones', title: 'Railroad Crossings and Work Zones', topic: 'Crossings and work zones', order: 15,
+    motiveTypes: [],
+    source: 'FMCSA / Operation Lifesaver railroad crossing guidance; Georgia Move Over law (O.C.G.A. 40-6-16); FHWA work zone guidance',
+    screens: [
+      { heading: 'A train always wins', body: 'A train can take a mile or more to stop. Never go around lowered gates, and never stop on the tracks. Before you cross, make sure there’s room on the other side for the whole truck.' },
+      { heading: 'Cross in one move', body: 'Don’t shift gears while on the tracks. If the truck ever stalls on the tracks, get everyone out and away right away, then call the emergency number posted on the blue sign at the crossing.' },
+      { heading: 'Work zones: slow down, stay alert', body: 'Lanes narrow, traffic stops suddenly and workers are close to the road. Obey the work-zone speed limit, add extra following distance and put the phone away. Fines are higher in work zones.' },
+      { heading: 'Move over', body: 'Georgia law: when police, ambulances, tow trucks, or utility and road crews are stopped with flashing lights, move over a lane if you safely can. If you can’t, slow down below the limit and be ready to stop.' }
+    ],
+    quiz: [
+      { q: 'Traffic is backed up just past a railroad crossing. What do you do?', options: ['Cross and stop just past the tracks', 'Wait before the tracks until there’s room for the whole truck on the other side', 'Stop on the tracks — the train will see you'], correct: 1, why: 'Never stop on the tracks. Wait until the whole truck can clear.' },
+      { q: 'A tow truck is on the shoulder with flashing lights. What does Georgia law require?', options: ['Nothing if you stay in your lane', 'Move over a lane if safe, or slow down below the limit', 'Honk to let them know you’re passing'], correct: 1, why: 'That’s the Move Over law. Move over or slow down.' },
+      { q: 'Your truck stalls on the tracks. What’s the first thing to do?', options: ['Keep trying to start it', 'Get everyone out and away from the tracks', 'Call the office'], correct: 1, why: 'Get out and away first. Then call the number on the blue sign.' }
+    ] },
+  { id: 'sl_pretrip', title: 'Why the Pre-Trip Matters', topic: 'Pre-trip inspection', order: 16,
+    motiveTypes: [],
+    source: 'FMCSA inspection, repair and maintenance rules (49 CFR 396); tire tread minimums (49 CFR 393.75)',
+    screens: [
+      { heading: 'Five minutes that matter', body: 'The pre-trip catches problems before they become a breakdown, a ticket or a crash. It’s also the law for commercial trucks — and DOT officers check.' },
+      { heading: 'Tires, brakes, lights', body: 'Look for low or bulging tires and worn tread — front tires need at least 4/32", others at least 2/32". Test the brakes before you leave the lot. Check every light: headlights, brake lights, turn signals and flashers.' },
+      { heading: 'Mirrors, wipers, horn, fluids', body: 'Mirrors clean and set, wipers working, horn working, no leaks under the truck. Check that the ramp or liftgate and the box door are latched.' },
+      { heading: 'If something is wrong, report it', body: 'Mark it on the pre-trip in the app and tell the office. Never drive a truck with bad brakes, a bad tire or broken lights. Reporting a problem never gets you in trouble — driving on it can.' }
+    ],
+    quiz: [
+      { q: 'During the pre-trip you notice a bulge on the side of a tire. What do you do?', options: ['Drive carefully and check it later', 'Mark it on the pre-trip and tell the office before driving', 'Add air and go'], correct: 1, why: 'A bulging tire can blow out. Report it and don’t drive on it.' },
+      { q: 'What is the minimum tread depth for front (steer) tires?', options: ['2/32"', '4/32"', 'Any tread is fine'], correct: 1, why: 'Steer tires need at least 4/32"; other tires at least 2/32".' },
+      { q: 'One brake light is out. Can you take the truck on a job?', options: ['Yes, the other one works', 'No — report it and get it fixed first', 'Yes, if it’s only a short trip'], correct: 1, why: 'Lights are required safety equipment. Report it and get it fixed.' }
     ] }
 ];
 
@@ -7838,7 +7964,17 @@ async function weeklySafetyLessons() {
 }
 setInterval(weeklySafetyLessons, 30 * 60e3);
 setTimeout(weeklySafetyLessons, 60e3);
-const safetyLessonForCrew = l => ({ id: l.id, title: l.title, topic: l.topic, screens: l.screens || [], quiz: (l.quiz || []).map(q => ({ q: q.q, options: q.options })) });
+// Answer order is shuffled per assignment (the same every time he opens
+// it), so the right answer isn't always in the same spot. perm[i] = the
+// original option shown in position i.
+function safetyPerm(seed, n) {
+  let h = 2166136261; for (const c of String(seed)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const p = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { h = (Math.imul(h, 1103515245) + 12345) >>> 0; const j = h % (i + 1); [p[i], p[j]] = [p[j], p[i]]; }
+  return p;
+}
+const safetyLessonForCrew = (l, aid) => ({ id: l.id, title: l.title, topic: l.topic, screens: l.screens || [],
+  quiz: (l.quiz || []).map((q, qi) => { const perm = safetyPerm(aid + ':' + qi, q.options.length); return { q: q.q, options: perm.map(k => q.options[k]) }; }) });
 
 app.get('/api/admin/safety-lessons', requireAuth, requireAdmin, async (req, res) => {
   try {
@@ -7902,7 +8038,7 @@ app.post('/api/admin/safety-lessons/assignments/:id/cancel', requireAuth, requir
       const [list, lessons] = await Promise.all([loadSafetyAssignments(), loadSafetyLessons()]);
       const mine = list.filter(a => nameDedupKey(a.employeeName) === k);
       const byId = Object.fromEntries(lessons.map(l => [l.id, l]));
-      res.json({ open: mine.filter(a => !a.completedAt && byId[a.lessonId]).map(a => ({ id: a.id, reason: a.reason, eventLabel: a.eventLabel || '', eventAt: a.eventAt || null, assignedAt: a.assignedAt, lesson: safetyLessonForCrew(byId[a.lessonId]) })),
+      res.json({ open: mine.filter(a => !a.completedAt && byId[a.lessonId]).map(a => ({ id: a.id, reason: a.reason, eventLabel: a.eventLabel || '', eventAt: a.eventAt || null, assignedAt: a.assignedAt, lesson: safetyLessonForCrew(byId[a.lessonId], a.id) })),
         done: mine.filter(a => a.completedAt && byId[a.lessonId]).slice(-20).reverse().map(a => ({ id: a.id, title: byId[a.lessonId].title, completedAt: a.completedAt })) });
     } catch (err) { res.status(500).json({ error: 'Could not load your lessons.' }); }
   });
@@ -7916,7 +8052,7 @@ app.post('/api/admin/safety-lessons/assignments/:id/cancel', requireAuth, requir
       if (a.completedAt) return res.json({ done: true, results: [] });
       const lesson = (await loadSafetyLessons()).find(l => l.id === a.lessonId);
       const answers = Array.isArray((req.body || {}).answers) ? req.body.answers : [];
-      const results = (lesson.quiz || []).map((q, i) => ({ correct: Number(answers[i]) === q.correct, correctIndex: q.correct, why: q.why || '' }));
+      const results = (lesson.quiz || []).map((q, i) => { const perm = safetyPerm(a.id + ':' + i, q.options.length); return { correct: perm[Number(answers[i])] === q.correct, why: q.why || '' }; });
       const right = results.filter(r => r.correct).length;
       a.attempts = (a.attempts || 0) + 1;
       if (a.attempts === 1) { a.firstTryCorrect = right; a.questions = results.length; }
