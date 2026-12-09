@@ -4271,8 +4271,8 @@ window.openEmailDraft = function(o){
     // in the text box if there is one, and saves.
     const ttSignupCard = th => { const sv = th.survey, mine = sv.options.find(o => o.key === sv.myAnswer);
       const head = `<div style="font-size:12px; font-weight:800; color:#00843D; letter-spacing:.03em; text-transform:uppercase; margin:0 0 6px;">\ud83d\uddd3\ufe0f Sign-up \u00b7 first come, first served</div>`;
-      if(sv.closed) return `<div class="ttSurvey" style="margin:4px 4px 8px; padding:10px; border:1px solid #e5e5ea; border-radius:14px; background:#fafafa;">${head}<div style="font-size:14px; color:#3c3c43;">Sign-up is closed.${mine ? ` Your spot: <strong>${driverEsc(mine.label)}</strong>${sv.myNote ? ` \u2014 ${driverEsc(sv.myNote)}` : ''}.` : ''}</div></div>`;
-      if(!sv.options.length) return `<div class="ttSurvey" style="margin:4px 4px 8px; padding:10px; border:1px solid #e5e5ea; border-radius:14px; background:#fafafa;">${head}<div style="font-size:14px; color:#3c3c43;">Every spot has been taken.</div></div>`;
+      if(sv.closed) return `<div class="ttSurvey" style="margin:4px 4px 8px; padding:10px; border:1px solid #e5e5ea; border-radius:14px; background:#fafafa;">${head}<div style="font-size:14px; color:#3c3c43;">Sign-up is closed.${mine ? ` Your pick: <strong>${driverEsc(mine.label)}</strong>${sv.myNote ? ` \u2014 ${driverEsc(sv.myNote)}` : ''}.` : ''}</div></div>`;
+      if(!sv.options.length) return `<div class="ttSurvey" style="margin:4px 4px 8px; padding:10px; border:1px solid #e5e5ea; border-radius:14px; background:#fafafa;">${head}<div style="font-size:14px; color:#3c3c43;">Everything has been taken.</div></div>`;
       return `<div class="ttSurvey ttSignup" data-id="${driverEsc(th.id)}" data-pick="${driverEsc(sv.myAnswer || '')}" style="margin:4px 4px 8px; padding:10px; border:1px solid #e5e5ea; border-radius:14px; background:#fafafa;">${head}
         ${mine ? `<div style="font-size:14px; margin:0 2px 8px; padding:8px 10px; background:#E8F3EC; border-radius:10px;">\u2705 You\u2019re signed up: <strong>${driverEsc(mine.label)}</strong></div>` : ''}
         <div style="font-size:12.5px; color:#3c3c43; margin:0 2px 6px;">${sv.options.length - (mine ? 1 : 0)} of ${sv.total} still open${mine ? ' \u2014 tap another to switch' : ' \u2014 tap one'}:</div>
@@ -4280,7 +4280,7 @@ window.openEmailDraft = function(o){
           return `<button type="button" class="ttSuOpt" data-k="${driverEsc(o.key)}" style="display:flex; align-items:center; gap:10px; text-align:left; width:100%; padding:10px 12px; border-radius:12px; border:2px solid ${on ? '#00843D' : '#d1d1d6'}; background:${on ? '#E8F3EC' : '#fff'}; font-size:15.5px; font-family:inherit; color:#111; cursor:pointer;"><span style="flex:1; font-weight:${on ? 800 : 600};">${driverEsc(o.label)}</span><span class="ttSuTick" style="color:#00843D; font-weight:800;">${on ? '\u2713' : ''}</span></button>`; }).join('')}</div>
         ${sv.noteLabel ? `<div style="font-size:13.5px; font-weight:700; margin:10px 2px 4px;">${driverEsc(sv.noteLabel.charAt(0).toUpperCase() + sv.noteLabel.slice(1))}</div><textarea class="ttSuNote" rows="2" maxlength="500" style="width:100%; box-sizing:border-box; border:1px solid #d1d1d6; border-radius:12px; padding:8px 12px; font-size:16px; font-family:inherit;">${driverEsc(sv.myNote || '')}</textarea>` : ''}
         <button type="button" class="ttSuSave" style="width:100%; margin-top:8px; padding:12px; border:none; border-radius:12px; background:#00843D; color:#fff; font-size:16px; font-weight:800; cursor:pointer;">${mine ? 'Save changes' : 'Sign me up'}</button>
-        ${mine ? `<button type="button" class="ttSuCancel" style="width:100%; margin-top:6px; padding:9px; border:1px solid #d1d1d6; border-radius:12px; background:#fff; color:#b3261e; font-size:14px; cursor:pointer;">Give up my spot</button>` : ''}
+        ${mine ? `<button type="button" class="ttSuCancel" style="width:100%; margin-top:6px; padding:9px; border:1px solid #d1d1d6; border-radius:12px; background:#fff; color:#b3261e; font-size:14px; cursor:pointer;">Give up my pick</button>` : ''}
       </div>`; };
     const threads = (d.threads || []).map(th => `<div style="background:#fff; border-radius:16px; padding:10px 10px 6px; margin:0 0 14px; box-shadow:0 1px 2px rgba(0,0,0,.06);">
         <div style="text-align:center; font-size:12px; color:#8e8e93; font-weight:600; margin:2px 0 4px;">${day(th.at)}</div>
@@ -4331,7 +4331,7 @@ window.openEmailDraft = function(o){
         if(!box.dataset.pick) return alert('Tap a choice first.');
         const note = box.querySelector('.ttSuNote'); send({ choice: box.dataset.pick, note: note ? note.value : '' }, e.currentTarget);
       });
-      const c = box.querySelector('.ttSuCancel'); if(c) c.addEventListener('click', e => { if(confirm('Give up your spot? Someone else can take it.')) send({ cancel: true }, e.currentTarget); });
+      const c = box.querySelector('.ttSuCancel'); if(c) c.addEventListener('click', e => { if(confirm('Give up your pick? Someone else can take it.')) send({ cancel: true }, e.currentTarget); });
     });
     ov.querySelectorAll('.ttSvAns').forEach(btn => btn.addEventListener('click', async () => {
       const box = btn.closest('.ttSurvey'); box.querySelectorAll('.ttSvAns').forEach(b => { b.disabled = true; }); btn.style.opacity = '.6';
@@ -9053,12 +9053,11 @@ window.openEmailDraft = function(o){
           <label style="display:inline-flex; gap:6px; align-items:center; margin:0; text-transform:none; letter-spacing:normal; font-family:inherit; font-size:14px;"><input type="radio" name="tt_stype" value="choice"> Choices (A&ndash;Z)</label>
           <label style="display:inline-flex; gap:6px; align-items:center; margin:0; text-transform:none; letter-spacing:normal; font-family:inherit; font-size:14px;"><input type="radio" name="tt_stype" value="signup"> Sign-up (each choice taken once)</label>
         </div>
-        <div id="tt_signupHelp" class="form-note" style="display:none; margin:0 0 8px;">First come, first served: once someone takes a choice, it disappears for everyone else. Good for time slots.</div>
-        <div id="tt_slotMaker" style="display:none; font-size:13px; margin:0 0 8px; align-items:center; gap:6px; flex-wrap:wrap;">Make time slots: first <input type="time" id="tt_slotFrom" value="10:00" style="width:auto; margin:0;"> last <input type="time" id="tt_slotTo" value="13:45" style="width:auto; margin:0;"> every <input type="number" id="tt_slotEvery" value="15" min="5" max="240" step="5" style="width:64px; margin:0;"> min <button type="button" id="tt_slotMake" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:13px; cursor:pointer;">Fill in</button></div>
+        <div id="tt_signupHelp" class="form-note" style="display:none; margin:0 0 8px;">First come, first served: once someone takes a choice, it disappears for everyone else &mdash; e.g. time slots, or dishes to bring to a party. Tip: paste a list (one per line) into a choice box to add them all at once.</div>
         <div id="tt_opts" style="display:none;"></div>
         <button type="button" id="tt_addOpt" style="display:none; background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:13px; cursor:pointer; margin:2px 0 6px;">+ Add choice</button>
         <div id="tt_noteWrap" style="display:none; margin:4px 0 6px;"><label style="display:block; margin:0; text-transform:none; letter-spacing:normal; font-size:13px; font-weight:700;">Text box instructions <span style="font-weight:400; color:var(--muted);">(optional &mdash; leave blank for no text box)</span>
-          <input type="text" id="tt_noteLabel" maxlength="200" placeholder="e.g. write the names of the family members joining you" style="display:block; width:100%; box-sizing:border-box; margin:4px 0 0; max-width:640px;"></label></div>
+          <input type="text" id="tt_noteLabel" maxlength="200" placeholder="e.g. write the names of family members joining you" style="display:block; width:100%; box-sizing:border-box; margin:4px 0 0; max-width:640px;"></label></div>
         <label id="tt_anonWrap" style="display:inline-flex; gap:6px; align-items:center; margin:0; text-transform:none; letter-spacing:normal; font-family:inherit; font-size:14px;"><input type="checkbox" id="tt_anon"> Anonymous &mdash; results show totals only, not who answered</label>
         <p class="form-note" id="tt_surveyNote" style="margin:6px 0 0;">People answer by texting back (Y/N or a letter) or by tapping an answer in the HUNK Portal. Their latest answer counts.</p>
       </div>
@@ -13016,9 +13015,19 @@ window.openEmailDraft = function(o){
       return `\n\nReply with a letter:\n${sv.options.map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`).join('\n')}${anon ? '\n' + anon.trim() : ''}`;
     }
     function renderOpts(){
-      $('tt_opts').innerHTML = ttOpts.map((v, i) => `<div style="display:flex; gap:6px; align-items:center; margin:0 0 5px;"><span style="width:24px; height:24px; border-radius:50%; background:var(--ink, #222); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; flex-shrink:0;">${String.fromCharCode(65 + i)}</span><input type="text" class="tt-opt" data-k="${i}" maxlength="80" value="${esc(v)}" placeholder="${sType() === 'signup' ? (i === 0 ? 'e.g. 10:00 AM' : i === 1 ? 'e.g. 10:15 AM' : 'Another choice') : i === 0 ? 'e.g. 20\u201330 hours' : i === 1 ? 'e.g. 30\u201340 hours' : 'Another choice'}" style="flex:1; max-width:420px; margin:0;">${ttOpts.length > 2 ? `<button type="button" class="tt-opt-rm" data-k="${i}" aria-label="Remove choice" style="background:none; border:none; color:var(--muted); font-size:18px; cursor:pointer; padding:0 4px;">\u00d7</button>` : ''}</div>`).join('');
+      $('tt_opts').innerHTML = ttOpts.map((v, i) => `<div style="display:flex; gap:6px; align-items:center; margin:0 0 5px;"><span style="width:24px; height:24px; border-radius:50%; background:var(--ink, #222); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; flex-shrink:0;">${String.fromCharCode(65 + i)}</span><input type="text" class="tt-opt" data-k="${i}" maxlength="80" value="${esc(v)}" placeholder="${sType() === 'signup' ? (i === 0 ? 'e.g. 10:20 AM  or  Mac and cheese' : 'Another choice') : i === 0 ? 'e.g. 20\u201330 hours' : i === 1 ? 'e.g. 30\u201340 hours' : 'Another choice'}" style="flex:1; max-width:420px; margin:0;">${ttOpts.length > 2 ? `<button type="button" class="tt-opt-rm" data-k="${i}" aria-label="Remove choice" style="background:none; border:none; color:var(--muted); font-size:18px; cursor:pointer; padding:0 4px;">\u00d7</button>` : ''}</div>`).join('');
       $('tt_addOpt').style.display = sType() !== 'yn' && ttOpts.length < 26 ? '' : 'none';
       $('tt_opts').querySelectorAll('.tt-opt').forEach(inp => inp.addEventListener('input', () => { ttOpts[Number(inp.dataset.k)] = inp.value; renderCount(); }));
+      // Pasting several lines into a choice box adds one choice per line.
+      $('tt_opts').querySelectorAll('.tt-opt').forEach(inp => inp.addEventListener('paste', e => {
+        const lines = ((e.clipboardData || window.clipboardData).getData('text') || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+        if(lines.length < 2) return;
+        e.preventDefault();
+        const k = Number(inp.dataset.k), rest = ttOpts.slice(k + 1).filter(x => x.trim());
+        ttOpts = [...ttOpts.slice(0, k).filter((x, n) => x.trim() || n < k), ...lines, ...rest].slice(0, 26);
+        if(lines.length + k + rest.length > 26) alert('Only 26 choices fit (A\u2013Z) \u2014 the extra ones were left off.');
+        renderOpts(); renderCount();
+      }));
       $('tt_opts').querySelectorAll('.tt-opt-rm').forEach(b => b.onclick = () => { ttOpts.splice(Number(b.dataset.k), 1); renderOpts(); renderCount(); });
     }
     function renderKind(){
@@ -13027,7 +13036,6 @@ window.openEmailDraft = function(o){
       const su = on && sType() === 'signup';
       $('tt_opts').style.display = on && sType() !== 'yn' ? 'block' : 'none';
       $('tt_signupHelp').style.display = su ? 'block' : 'none';
-      $('tt_slotMaker').style.display = su ? 'flex' : 'none';
       $('tt_noteWrap').style.display = su ? 'block' : 'none';
       $('tt_anonWrap').style.display = su ? 'none' : 'inline-flex';
       $('tt_surveyNote').textContent = su ? 'People sign up by tapping a choice in the HUNK Portal (only open ones show) or by texting back a letter \u2014 they get a text back saying whether they got it.' : 'People answer by texting back (Y/N or a letter) or by tapping an answer in the HUNK Portal. Their latest answer counts.';
@@ -13144,7 +13152,7 @@ window.openEmailDraft = function(o){
             </div></details>`;
         }).join('') : '<p class="form-note" style="margin:0;">Nothing sent yet.</p>';
         $('tt_sent').querySelectorAll('.tt-suRelease').forEach(b => b.onclick = async () => {
-          if(!confirm(`Free up ${b.dataset.k} so someone else can take it? ${b.dataset.name} will lose this spot.`)) return;
+          if(!confirm(`Free up ${b.dataset.k} so someone else can take it? ${b.dataset.name} will lose it.`)) return;
           b.disabled = true;
           try{ const r = await fetch(`${API_BASE}/api/admin/team-texts/${encodeURIComponent(b.dataset.id)}/signup-release`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ key: b.dataset.k }) }); if(handleAuthFailure(r)) return; }catch(err){}
           load();
@@ -13179,17 +13187,6 @@ window.openEmailDraft = function(o){
     document.querySelectorAll('input[name=tt_kind], input[name=tt_stype]').forEach(r => r.addEventListener('change', renderKind));
     $('tt_anon').addEventListener('change', renderCount);
     $('tt_noteLabel').addEventListener('input', renderCount);
-    // Fills the choices with time slots (e.g. 10:00 AM, 10:15 AM, ...).
-    $('tt_slotMake').addEventListener('click', () => {
-      const toMin = v => { const [h, m] = String(v || '').split(':').map(Number); return h * 60 + m; };
-      const a = toMin($('tt_slotFrom').value), b = toMin($('tt_slotTo').value), step = Math.max(5, Number($('tt_slotEvery').value) || 15);
-      if(!(b >= a)) return alert('The last slot has to be after the first one.');
-      const fmt = m => { const h = Math.floor(m / 60), mm = m % 60; return `${(h % 12) || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-      const slots = []; for(let m = a; m <= b && slots.length < 26; m += step) slots.push(fmt(m));
-      if(Math.floor((b - a) / step) + 1 > 26) alert('Only 26 choices fit (A\u2013Z) \u2014 the first 26 slots were filled in.');
-      if(ttOpts.some(x => x.trim()) && !confirm('Replace the choices you already typed?')) return;
-      ttOpts = slots; renderOpts(); renderCount();
-    });
     $('tt_addOpt').addEventListener('click', () => { if(ttOpts.length < 26){ ttOpts.push(''); renderOpts(); const ins = $('tt_opts').querySelectorAll('.tt-opt'); ins[ins.length - 1].focus(); } });
     // Photos to send with the message (pasted or picked), shrunk so carriers
     // deliver them reliably.

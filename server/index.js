@@ -9045,7 +9045,7 @@ app.post('/api/twilio/inbound', async (req, res) => {
         let back;
         if (r.taken) {
           const claims = await ttSignupClaims(sEntry), open = (sEntry.survey.options || []).filter(o => !claims[o.key]);
-          back = open.length ? `Sorry, ${su.key}) ${label} is already taken. Still open:\n${open.map(o => `${o.key}) ${o.label}`).join('\n')}\nReply with another letter.` : `Sorry, ${su.key}) ${label} is already taken, and every spot is now full.`;
+          back = open.length ? `Sorry, ${su.key}) ${label} is already taken. Still open:\n${open.map(o => `${o.key}) ${o.label}`).join('\n')}\nReply with another letter.` : `Sorry, ${su.key}) ${label} is already taken, and everything else is taken too.`;
         } else back = `You\u2019re signed up: ${su.key}) ${label}.${su.note ? `\nNoted: ${su.note.slice(0, 200)}` : ''}\nTo change it, reply with another letter.`;
         console.log(`[team-texts] sign-up on ${sEntry.id} from ${person ? person.name : prettyPhone(from)}: ${su.key}${r.taken ? ' (taken)' : ''} (text)`);
         if (twilioReady()) twilioSend(from, back).catch(e => console.error('Sign-up reply failed:', e.message));
