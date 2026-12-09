@@ -3929,6 +3929,10 @@ app.post('/api/admin/driving-safety/:id/review', requireAuth, async (req, res) =
     else if (status === 'reassigned') reviews[id] = Object.assign({}, prev, { status: prev.outcome ? 'decided' : 'reassigned', reassignTo: String(reassignTo).slice(0, 100) }, prev.outcome ? {} : stamp);
     else reviews[id] = Object.assign({}, prev, { status: 'decided', outcome: status, note: String(note || '').slice(0, 300) }, stamp);
     await redis.set(SAFETY_REVIEWS_KEY, JSON.stringify(reviews));
+    // A Fail sends the driver the matching safety lesson (if one is approved).
+    if (status === 'fail') {
+      loadSafetyContext().then(ctx => { const ev = (ctx.events || []).find(e => e.id === id); if (ev) assignLessonForMotiveFail(ev); }).catch(err => console.error('Lesson after fail:', err.message));
+    }
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Could not save.' }); }
 });
@@ -4978,6 +4982,12 @@ const DEFAULT_APP_SETTINGS = {
   // Company Store (Printful, in the HUNK Portal). payrollMax: the most an
   // order paid by payroll deduction can be (0 = card only). autoApproveMax:
   // orders up to this total go through without the Owner's approval.
+  // Safety Lessons (HUNK Portal): one approved lesson a week to every
+  // active driver, and the matching lesson when a Motive event is failed.
+  safetyLessons: {
+    weeklyEnabled: false,
+    assignOnMotiveFail: true
+  },
   companyStore: {
     enabled: false,
     payrollMax: 0,
@@ -7652,6 +7662,267 @@ app.get('/api/admin/hiring/candidates/:id/completed-package', requireAuth, async
     console.log(`[hiring] completed package for ${c.firstName} ${c.lastName} opened by ${req.userEmail || ''}`);
     res.json({ dataUri: uri, fileName: `Onboarding Package - ${c.lastName}, ${c.firstName}.pdf` });
   } catch (err) { console.error('Completed package open failed:', err.message); res.status(500).json({ error: 'Could not build the package \u2014 ' + err.message }); }
+});
+
+// ============ Safety Lessons (HUNK Portal) ============
+// Short driving-safety lessons with a quiz. The Owner reviews and approves
+// each lesson (Compliance -> Drivers -> Safety Lessons). Approved lessons go
+// out to every active driver one a week (if turned on) and automatically
+// when a Motive event is marked Fail (the lesson whose motiveTypes match).
+// 'safety-lessons': [lesson]   'safety-lesson-assignments': [{ id,
+// lessonId, employeeName, reason: weekly|motive|manual, eventId, assignedAt,
+// completedAt, attempts, firstTryCorrect, questions }]
+const SAFETY_LESSONS_KEY = 'safety-lessons';
+const SAFETY_ASSIGN_KEY = 'safety-lesson-assignments';
+// Starter safety lessons, drafted from public-domain U.S. government guidance
+// (NIOSH Center for Motor Vehicle Safety, FMCSA, NHTSA) and written for a
+// crew driving box trucks on moves and junk jobs. They start as drafts: the
+// Owner reviews, edits and approves each one before it goes to anyone.
+const SAFETY_LESSON_DEFAULTS = [
+  { id: 'sl_phone', title: 'Phone Down, Eyes Up', topic: 'Distracted driving', order: 1,
+    motiveTypes: ['cell_phone', 'distraction', 'driver_eating', 'smoking'],
+    source: 'FMCSA mobile phone and texting rules (49 CFR 392.80, 392.82); NHTSA distracted driving guidance; Georgia Hands-Free law',
+    screens: [
+      { heading: 'Two seconds is a long way', body: 'At 45 mph a truck covers about 66 feet every second. Glance at a text for two seconds and you have driven half a basketball court with nobody steering. A loaded box truck can’t stop or swerve fast enough to make up for that.' },
+      { heading: 'What the rules say', body: 'Commercial drivers may not text or hold a phone to talk while driving. Georgia’s hands-free law also bans holding or supporting a phone with any part of your body while driving. A ticket on a company truck goes on your record and on ours.' },
+      { heading: 'Our rule', body: 'Set the GPS before you put the truck in gear. Phone goes in the mount or out of reach. If a call or text can’t wait, pull over somewhere safe and park first. Eating, smoking and reaching for things on the floor are distractions too — do them parked.' },
+      { heading: 'Let the Wingman help', body: 'Your Wingman can read directions, answer the office and call the customer. Use them. That’s part of the job.' }
+    ],
+    quiz: [
+      { q: 'You need to check the address for the next stop while driving. What do you do?', options: ['Glance at it quickly at a red light', 'Ask your Wingman, or pull over and park first', 'Hold the phone low so no one sees'], correct: 1, why: 'Hand the phone to your Wingman or park. A red light still counts as driving.' },
+      { q: 'Is talking on a hands-free mount allowed while driving in Georgia?', options: ['Yes, hands-free voice calls are allowed, but you can’t hold the phone', 'No phone use at all, ever', 'Yes, holding it is fine if you’re on speaker'], correct: 0, why: 'Georgia allows hands-free voice use; holding or supporting the phone is the violation. Our rule is still: keep calls short and pull over for anything that needs your eyes.' },
+      { q: 'Which of these is also a distraction that the dashcam can flag?', options: ['Eating a sandwich while driving', 'Checking your mirrors', 'Using your turn signal'], correct: 0, why: 'Eating and smoking take your hands and eyes off the road. Do them parked.' }
+    ] },
+  { id: 'sl_follow', title: 'Space Cushion: Following Distance', topic: 'Following distance', order: 2,
+    motiveTypes: ['tailgating', 'forward_collision_warning', 'hard_brake', 'near_miss'],
+    source: 'FMCSA / state CDL manual guidance on following distance and stopping',
+    screens: [
+      { heading: 'Heavy trucks need more room', body: 'A loaded box truck weighs several times more than a car and takes much longer to stop. Most rear-end crashes happen because the driver was too close to react — not because the brakes failed.' },
+      { heading: 'Count the seconds', body: 'Pick a sign or shadow the vehicle ahead passes. Count “one-thousand-one, one-thousand-two…” until you reach it. Truck-driver rule: at least 1 second for every 10 feet of truck length below 40 mph, plus 1 more second above 40. For a 26-foot box truck that means at least 4 seconds on the highway.' },
+      { heading: 'Add more when it’s harder', body: 'Rain, night, heavy traffic, a full load or a trailer: add seconds. If someone cuts in front of you, ease off and rebuild your space.' },
+      { heading: 'Hard braking is a warning sign', body: 'If you’re braking hard, you were too close or not looking far enough ahead. Look 12–15 seconds down the road so you see trouble before you’re in it.' }
+    ],
+    quiz: [
+      { q: 'You’re in a 26-foot box truck going 55 mph. What is the minimum following distance?', options: ['2 seconds', 'At least 4 seconds', 'One truck length'], correct: 1, why: '26 feet is about 3 seconds, plus 1 second above 40 mph = at least 4 seconds.' },
+      { q: 'A car cuts in front of you on the interstate. What do you do?', options: ['Close the gap so it doesn’t happen again', 'Ease off the gas and rebuild your space', 'Flash your lights and stay put'], correct: 1, why: 'Back off and rebuild your cushion. Your space is what keeps you out of a crash.' },
+      { q: 'Your dashcam flagged a hard-braking event. What does that usually mean?', options: ['The brakes are too strong', 'You were following too close or not looking far enough ahead', 'Nothing — it happens'], correct: 1, why: 'Hard braking usually means the space cushion was too small.' }
+    ] },
+  { id: 'sl_speed', title: 'Speed, Weight and Stopping', topic: 'Speeding', order: 3,
+    motiveTypes: ['speeding', 'hard_accel', 'hard_corner'],
+    source: 'NHTSA speeding guidance; FMCSA / CDL manual stopping distance and curve guidance',
+    screens: [
+      { heading: 'Speed adds up fast', body: 'Stopping distance grows much faster than speed. Going a little faster means needing a lot more road to stop — and a loaded truck already needs more than a car.' },
+      { heading: 'The posted limit is a maximum', body: 'Ramps, curves and turns have safe speeds well below the limit for a tall, top-heavy truck. A box truck can tip on an exit ramp taken at car speed. Slow down before the curve, not in it.' },
+      { heading: 'Smooth is safe', body: 'Hard acceleration and hard cornering shift the load, wear the truck, and are flagged by the dashcam. Accelerate gently and brake early.' },
+      { heading: 'Work zones and neighborhoods', body: 'Most of our jobs end on residential streets with kids, pets and parked cars. Drive like your family lives there.' }
+    ],
+    quiz: [
+      { q: 'Where should you slow down for an exit ramp curve?', options: ['Before you enter the curve', 'In the middle of the curve', 'Once you see the truck leaning'], correct: 0, why: 'Brake before the curve, then hold a steady speed through it.' },
+      { q: 'The posted speed limit is 55. Is 55 always a safe speed for our truck?', options: ['Yes, the limit is set for all vehicles', 'No, it’s a maximum — weather, load and curves can call for less', 'Only at night'], correct: 1, why: 'The limit is the most you may go in perfect conditions, not a target.' },
+      { q: 'Why does the dashcam flag hard acceleration and hard cornering?', options: ['They shift the load and increase crash and rollover risk', 'They use too much fuel, nothing else', 'They don’t matter'], correct: 0, why: 'Smooth driving protects the crew, the truck and the customer’s belongings.' }
+    ] },
+  { id: 'sl_intersections', title: 'Intersections, Stops and Turns', topic: 'Intersections and turns', order: 4,
+    motiveTypes: ['stop_sign_violation', 'unsafe_lane_change'],
+    source: 'FMCSA / CDL manual guidance on stops, turns and lane changes',
+    screens: [
+      { heading: 'A full stop means wheels stopped', body: 'At a stop sign, stop completely behind the line. Then look left, right, and left again before you go. Rolling stops are one of the most common dashcam flags — and one of the most common ways trucks hit pedestrians.' },
+      { heading: 'Right turns in a big truck', body: 'Keep the back of the truck close to the curb so cars can’t squeeze in on your right. Go straight into the intersection until you can make the turn, then turn wide as you finish. Don’t swing left first — that invites someone to pass on your right.' },
+      { heading: 'Lane changes', body: 'Signal early, check mirrors twice, and watch your blind spots — a box truck has big ones on both sides and directly behind. Change lanes slowly so other drivers can see you coming.' }
+    ],
+    quiz: [
+      { q: 'What does a complete stop at a stop sign look like?', options: ['Slowing to a crawl past the line', 'Wheels fully stopped behind the line, then look left-right-left', 'Stopping only if another car is coming'], correct: 1, why: 'Wheels stopped, behind the line, look both ways twice.' },
+      { q: 'Making a right turn in the box truck, you should:', options: ['Swing left first to get more room', 'Keep the rear close to the curb, go straight in, then turn wide as you finish', 'Turn sharply from the right lane'], correct: 1, why: 'Swinging left first lets cars slip in on your right.' },
+      { q: 'Before changing lanes you should:', options: ['Signal, check mirrors twice, and move over slowly', 'Speed up and move quickly', 'Trust that other drivers will let you in'], correct: 0, why: 'Signal early and move slowly so others can see you.' }
+    ] },
+  { id: 'sl_fatigue', title: 'Drowsy Driving', topic: 'Fatigue', order: 5,
+    motiveTypes: ['drowsiness', 'driver_fatigue', 'driver_microsleep', 'yawning', 'individual_lane_swerving', 'aggregated_lane_swerving'],
+    source: 'NIOSH Center for Motor Vehicle Safety fatigue guidance; NHTSA drowsy driving guidance',
+    screens: [
+      { heading: 'Moving is hard work', body: 'A full day of lifting, then a long drive home, is a recipe for drowsy driving. Tired drivers react slowly, drift out of their lane and can fall asleep for a few seconds without knowing it.' },
+      { heading: 'Know the warning signs', body: 'Yawning, heavy eyelids, missing an exit, drifting over the lines, not remembering the last few miles. If you notice any of these, you’re already too tired to drive safely.' },
+      { heading: 'What actually works', body: 'Only sleep fixes fatigue. Coffee and loud music buy a little time at best. If you’re drowsy, tell your Captain or the office, pull over somewhere safe and rest, or switch drivers if your Wingman is cleared to drive.' },
+      { heading: 'Before the shift', body: 'Get a full night’s sleep before a job day. Speak up if you’re scheduled for a long drive after a long day — we would rather adjust the plan than lose a driver.' }
+    ],
+    quiz: [
+      { q: 'Which is a warning sign you’re too tired to drive?', options: ['Drifting over the lane lines', 'Checking your mirrors often', 'Feeling hungry'], correct: 0, why: 'Lane drifting, yawning and missed exits all mean stop and rest.' },
+      { q: 'What is the only real fix for fatigue?', options: ['Coffee', 'Rolling the window down', 'Sleep'], correct: 2, why: 'Caffeine and cold air only mask it for a short time.' },
+      { q: 'You’re getting drowsy on the drive back from a long job. What do you do?', options: ['Push through, you’re almost back', 'Tell your Captain or the office, pull over safely and rest or switch to a cleared driver', 'Drive faster to get back sooner'], correct: 1, why: 'Speak up and stop. Getting back late is fine; not getting back is not.' }
+    ] },
+  { id: 'sl_belt', title: 'Buckle Up, Every Ride', topic: 'Seat belts', order: 6,
+    motiveTypes: ['seat_belt_violation'],
+    source: 'FMCSA seat belt rule for CMV drivers and passengers (49 CFR 392.16); NHTSA seat belt guidance',
+    screens: [
+      { heading: 'The law covers everyone in the cab', body: 'Federal rules require the driver and every passenger in a commercial truck to wear a seat belt. That includes your Wingman, every trip, even across the street.' },
+      { heading: 'Why it matters', body: 'In a crash, the belt keeps you in the seat and behind the wheel so you can still control the truck. Unbelted people get thrown into the windshield, the dash, or out of the cab.' },
+      { heading: 'Our rule', body: 'Nobody rides in the cargo box — ever. Everyone in a seat, everyone belted, before the truck moves.' }
+    ],
+    quiz: [
+      { q: 'Who has to wear a seat belt in the company truck?', options: ['Only the driver', 'The driver and every passenger', 'Only on the highway'], correct: 1, why: 'Federal rules cover the driver and every passenger in a CMV.' },
+      { q: 'You’re moving the truck 200 feet to the other end of the lot. Seat belt?', options: ['Yes, every time the truck moves', 'No, it’s too short a trip', 'Only if it’s raining'], correct: 0, why: 'Every trip, every distance.' },
+      { q: 'Can a crew member ride in the cargo box for a short trip?', options: ['Yes, if they hold on', 'No, never', 'Only with the door open'], correct: 1, why: 'There are no seats or belts in the box. Nobody rides there.' }
+    ] },
+  { id: 'sl_backing', title: 'Backing Up Safely', topic: 'Backing', order: 7,
+    motiveTypes: [],
+    source: 'NIOSH and CDL manual backing guidance',
+    screens: [
+      { heading: 'Avoid it when you can', body: 'A large share of truck damage claims happen while backing at low speed. The safest back-up is the one you didn’t have to make: park so you can pull forward to leave.' },
+      { heading: 'G.O.A.L. — Get Out And Look', body: 'Before you back, walk around the truck. Look for kids, pets, low branches, wires, mailboxes, cars and anything that wasn’t there when you arrived.' },
+      { heading: 'Use your Wingman as a spotter', body: 'Your Wingman stands where you can see them in the mirror. Agree on hand signals first. If you lose sight of them, STOP until you see them again.' },
+      { heading: 'Slow and to the driver’s side', body: 'Back slowly, use your flashers and horn, and back toward the driver’s side when possible so you can see more out the window.' }
+    ],
+    quiz: [
+      { q: 'What does G.O.A.L. stand for?', options: ['Go On And Leave', 'Get Out And Look', 'Glance Over At Lights'], correct: 1, why: 'Get out and walk around before you back.' },
+      { q: 'While backing, you lose sight of your spotter in the mirror. What do you do?', options: ['Keep going slowly', 'Stop until you can see them again', 'Honk and keep going'], correct: 1, why: 'No spotter in sight means stop.' },
+      { q: 'When parking at a job, it’s best to:', options: ['Park so you can pull forward to leave', 'Back in as far as possible every time', 'Park on the lawn'], correct: 0, why: 'Avoiding a back-up is the safest back-up.' }
+    ] }
+];
+
+async function loadSafetyLessons() {
+  const raw = await redis.get(SAFETY_LESSONS_KEY);
+  let list = raw ? JSON.parse(raw) : null;
+  if (!Array.isArray(list)) list = SAFETY_LESSON_DEFAULTS.map(l => Object.assign({ status: 'draft', builtIn: true }, l));
+  else SAFETY_LESSON_DEFAULTS.forEach(d => { if (!list.some(l => l.id === d.id)) list.push(Object.assign({ status: 'draft', builtIn: true }, d)); });
+  return list.sort((a, b) => (a.order || 99) - (b.order || 99));
+}
+async function loadSafetyAssignments() { return JSON.parse(await redis.get(SAFETY_ASSIGN_KEY) || '[]'); }
+async function saveSafetyAssignments(list) { await redis.set(SAFETY_ASSIGN_KEY, JSON.stringify(list.slice(-3000))); }
+async function activeDriverRoster() {
+  const drivers = JSON.parse(await redis.get('compliance-drivers') || '[]');
+  return drivers.filter(d => d && d.active && d.employeeName).map(d => d.employeeName);
+}
+// Adds an assignment unless the same person already has that lesson open.
+function safetyAssign(list, lesson, employeeName, reason, extra) {
+  const k = nameDedupKey(employeeName);
+  if (list.some(a => a.lessonId === lesson.id && nameDedupKey(a.employeeName) === k && !a.completedAt)) return null;
+  const a = Object.assign({ id: 'sla' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), lessonId: lesson.id, employeeName, reason, assignedAt: new Date().toISOString(), completedAt: null, attempts: 0 }, extra || {});
+  list.push(a);
+  return a;
+}
+// A Motive event marked Fail -> the matching approved lesson for that driver.
+async function assignLessonForMotiveFail(event) {
+  try {
+    const cfg = (await getAppSettings()).safetyLessons || {};
+    if (cfg.assignOnMotiveFail === false || !event || !event.driver) return;
+    const lesson = (await loadSafetyLessons()).find(l => l.status === 'approved' && (l.motiveTypes || []).includes(event.type));
+    if (!lesson) return;
+    const list = await loadSafetyAssignments();
+    if (safetyAssign(list, lesson, event.driver, 'motive', { eventId: event.id, eventLabel: event.label || event.type, eventAt: event.at })) {
+      await saveSafetyAssignments(list);
+      console.log(`[safety-lessons] "${lesson.title}" assigned to ${event.driver} after a failed ${event.type} event`);
+    }
+  } catch (err) { console.error('Safety lesson assign (Motive) failed:', err.message); }
+}
+// Monday mornings: the next approved lesson each active driver hasn't done.
+async function weeklySafetyLessons() {
+  try {
+    const cfg = (await getAppSettings()).safetyLessons || {};
+    if (!cfg.weeklyEnabled) return;
+    const now = new Date(), et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+    if (et.getDay() !== 1 || et.getHours() < 7) return;
+    const week = easternDateFromMs(now.getTime());
+    if ((await redis.get('safety-lessons-weekly-ran')) === week) return;
+    await redis.set('safety-lessons-weekly-ran', week);
+    const lessons = (await loadSafetyLessons()).filter(l => l.status === 'approved');
+    if (!lessons.length) return;
+    const list = await loadSafetyAssignments();
+    let n = 0;
+    for (const name of await activeDriverRoster()) {
+      const k = nameDedupKey(name), mine = list.filter(a => nameDedupKey(a.employeeName) === k);
+      if (mine.some(a => a.reason === 'weekly' && !a.completedAt)) continue;   // still has last week's
+      const lastDone = l => Math.max(0, ...mine.filter(a => a.lessonId === l.id).map(a => Date.parse(a.assignedAt) || 0));
+      const next = [...lessons].sort((a, b) => lastDone(a) - lastDone(b) || (a.order || 99) - (b.order || 99))[0];
+      if (safetyAssign(list, next, name, 'weekly')) n++;
+    }
+    if (n) { await saveSafetyAssignments(list); console.log(`[safety-lessons] weekly: ${n} assigned`); }
+  } catch (err) { console.error('Weekly safety lessons failed:', err.message); }
+}
+setInterval(weeklySafetyLessons, 30 * 60e3);
+setTimeout(weeklySafetyLessons, 60e3);
+const safetyLessonForCrew = l => ({ id: l.id, title: l.title, topic: l.topic, screens: l.screens || [], quiz: (l.quiz || []).map(q => ({ q: q.q, options: q.options })) });
+
+app.get('/api/admin/safety-lessons', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const [lessons, assignments, settings, drivers] = await Promise.all([loadSafetyLessons(), loadSafetyAssignments(), getAppSettings(), activeDriverRoster()]);
+    res.json({ lessons, assignments: assignments.slice(-400).reverse(), settings: settings.safetyLessons || {}, drivers, motiveLabels: SAFETY_LABELS, canApprove: await storeIsOwner(req) });
+  } catch (err) { console.error('Safety lessons load failed:', err.message); res.status(500).json({ error: 'Could not load.' }); }
+});
+app.post('/api/admin/safety-lessons/save', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const l = (req.body || {}).lesson || {};
+    const clean = s => String(s || '').trim();
+    const screens = (Array.isArray(l.screens) ? l.screens : []).map(s => ({ heading: clean(s.heading).slice(0, 120), body: clean(s.body).slice(0, 2000) })).filter(s => s.heading || s.body);
+    const quiz = (Array.isArray(l.quiz) ? l.quiz : []).map(q => ({ q: clean(q.q).slice(0, 300), options: (q.options || []).map(o => clean(o).slice(0, 200)).filter(Boolean).slice(0, 5), correct: Number(q.correct) || 0, why: clean(q.why).slice(0, 400) })).filter(q => q.q && q.options.length >= 2 && q.correct < q.options.length);
+    if (!clean(l.title) || !screens.length || !quiz.length) return res.status(400).json({ error: 'A lesson needs a title, at least one screen and at least one complete quiz question.' });
+    const list = await loadSafetyLessons();
+    const i = list.findIndex(x => x.id === l.id);
+    const base = i >= 0 ? list[i] : { id: 'sl_' + Date.now().toString(36), order: list.length + 1, status: 'draft' };
+    const motiveTypes = (Array.isArray(l.motiveTypes) ? l.motiveTypes : []).filter(t => SAFETY_LABELS[t]);
+    let status = ['draft', 'approved'].includes(l.status) ? l.status : base.status;
+    const owner = await storeIsOwner(req);
+    if (status === 'approved' && base.status !== 'approved' && !owner) return res.status(403).json({ error: 'Only the Owner can approve a lesson.' });
+    // A non-Owner edit to an approved lesson sends it back for review.
+    if (base.status === 'approved' && !owner) status = 'draft';
+    const next = Object.assign({}, base, { title: clean(l.title).slice(0, 120), topic: clean(l.topic).slice(0, 80), source: clean(l.source).slice(0, 300), motiveTypes, screens, quiz, status,
+      updatedAt: new Date().toISOString(), updatedBy: req.userEmail || '' }, status === 'approved' && base.status !== 'approved' ? { approvedAt: new Date().toISOString(), approvedBy: req.userEmail || '' } : {});
+    if (i >= 0) list[i] = next; else list.push(next);
+    await redis.set(SAFETY_LESSONS_KEY, JSON.stringify(list));
+    res.json({ ok: true, lesson: next });
+  } catch (err) { console.error('Safety lesson save failed:', err.message); res.status(500).json({ error: 'Could not save.' }); }
+});
+app.post('/api/admin/safety-lessons/assign', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { lessonId, employees } = req.body || {};
+    const lesson = (await loadSafetyLessons()).find(l => l.id === lessonId);
+    if (!lesson) return res.status(404).json({ error: 'Lesson not found.' });
+    if (lesson.status !== 'approved') return res.status(400).json({ error: 'Approve the lesson before sending it.' });
+    const names = (Array.isArray(employees) && employees.length ? employees : await activeDriverRoster()).map(String).slice(0, 60);
+    const list = await loadSafetyAssignments();
+    let n = 0; names.forEach(nm => { if (safetyAssign(list, lesson, nm, 'manual', { assignedBy: req.userEmail || '' })) n++; });
+    await saveSafetyAssignments(list);
+    res.json({ ok: true, assigned: n, skipped: names.length - n });
+  } catch (err) { res.status(500).json({ error: 'Could not assign.' }); }
+});
+app.post('/api/admin/safety-lessons/assignments/:id/cancel', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const list = await loadSafetyAssignments();
+    const i = list.findIndex(a => a.id === req.params.id && !a.completedAt);
+    if (i < 0) return res.status(400).json({ error: 'Not an open assignment.' });
+    list.splice(i, 1); await saveSafetyAssignments(list); res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: 'Could not cancel.' }); }
+});
+
+[['/api/driver', requireDriverAuth, req => req.driverName],
+ ['/api/wingman', requireWingmanAuth, req => req.wingmanName]].forEach(([base, auth, who]) => {
+  app.get(base + '/safety-lessons', auth, async (req, res) => {
+    try {
+      const k = nameDedupKey(who(req));
+      const [list, lessons] = await Promise.all([loadSafetyAssignments(), loadSafetyLessons()]);
+      const mine = list.filter(a => nameDedupKey(a.employeeName) === k);
+      const byId = Object.fromEntries(lessons.map(l => [l.id, l]));
+      res.json({ open: mine.filter(a => !a.completedAt && byId[a.lessonId]).map(a => ({ id: a.id, reason: a.reason, eventLabel: a.eventLabel || '', eventAt: a.eventAt || null, assignedAt: a.assignedAt, lesson: safetyLessonForCrew(byId[a.lessonId]) })),
+        done: mine.filter(a => a.completedAt && byId[a.lessonId]).slice(-20).reverse().map(a => ({ id: a.id, title: byId[a.lessonId].title, completedAt: a.completedAt })) });
+    } catch (err) { res.status(500).json({ error: 'Could not load your lessons.' }); }
+  });
+  // Grades the quiz. Done once every answer is right; wrong ones come back
+  // with the explanation so he can try again.
+  app.post(base + '/safety-lessons/:id/answer', auth, async (req, res) => {
+    try {
+      const list = await loadSafetyAssignments();
+      const a = list.find(x => x.id === req.params.id && nameDedupKey(x.employeeName) === nameDedupKey(who(req)));
+      if (!a) return res.status(404).json({ error: 'Lesson not found.' });
+      if (a.completedAt) return res.json({ done: true, results: [] });
+      const lesson = (await loadSafetyLessons()).find(l => l.id === a.lessonId);
+      const answers = Array.isArray((req.body || {}).answers) ? req.body.answers : [];
+      const results = (lesson.quiz || []).map((q, i) => ({ correct: Number(answers[i]) === q.correct, correctIndex: q.correct, why: q.why || '' }));
+      const right = results.filter(r => r.correct).length;
+      a.attempts = (a.attempts || 0) + 1;
+      if (a.attempts === 1) { a.firstTryCorrect = right; a.questions = results.length; }
+      const done = right === results.length;
+      if (done) { a.completedAt = new Date().toISOString(); console.log(`[safety-lessons] ${a.employeeName} finished "${lesson.title}" (${a.firstTryCorrect}/${a.questions} first try)`); }
+      await saveSafetyAssignments(list);
+      res.json({ done, results });
+    } catch (err) { console.error('Safety lesson answer failed:', err.message); res.status(500).json({ error: 'Could not save your answers.' }); }
+  });
 });
 
 // ============ Compliance: a year's mileage per truck (MCS-150) ============

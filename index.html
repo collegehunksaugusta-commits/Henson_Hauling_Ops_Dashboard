@@ -805,7 +805,15 @@
       </span>
       <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
     </button>
-<button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+<button type="button" class="sl-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #1f4f87; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+      <span style="font-size:24px; width:36px; text-align:center;">&#128678;</span>
+      <span style="flex:1;">
+        <span style="display:block; font-size:18px; font-weight:800; color:#1f4f87;">Safety Lessons</span>
+        <span class="sl-tile-sub" style="display:block; font-size:13px; color:var(--muted); margin-top:2px;">Tap to open</span>
+      </span>
+      <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
+    </button>
+    <button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
       <span class="dt-icon o"><svg class="kit-ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6a1 1 0 0 0-.4 1.3l1.6 3a1 1 0 0 0 1.2.5L7 11v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9l1 .4a1 1 0 0 0 1.2-.5l1.6-3a1 1 0 0 0-.4-1.3z"/></svg></span>
       <span style="flex:1;">
         <span style="display:block; font-size:18px; font-weight:800; color:#A85A08;">Company Store</span>
@@ -934,7 +942,15 @@
       </span>
       <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
     </button>
-<button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+<button type="button" class="sl-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #1f4f87; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
+      <span style="font-size:24px; width:36px; text-align:center;">&#128678;</span>
+      <span style="flex:1;">
+        <span style="display:block; font-size:18px; font-weight:800; color:#1f4f87;">Safety Lessons</span>
+        <span class="sl-tile-sub" style="display:block; font-size:13px; color:var(--muted); margin-top:2px;">Tap to open</span>
+      </span>
+      <span style="font-size:22px; color:#1f4f87;">&rsaquo;</span>
+    </button>
+    <button type="button" class="cs-tile" style="display:none; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:10px; padding:14px 16px; margin-bottom:16px; cursor:pointer; font-family:inherit; align-items:center; gap:14px;">
       <span class="dt-icon o"><svg class="kit-ic" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 6.6 16 4a4 4 0 0 1-8 0L3.6 6.6a1 1 0 0 0-.4 1.3l1.6 3a1 1 0 0 0 1.2.5L7 11v9a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9l1 .4a1 1 0 0 0 1.2-.5l1.6-3a1 1 0 0 0-.4-1.3z"/></svg></span>
       <span style="flex:1;">
         <span style="display:block; font-size:18px; font-weight:800; color:#A85A08;">Company Store</span>
@@ -1079,6 +1095,14 @@
     <div id="dwpList"></div>
   </div>
 
+  <div id="driverSafetyView" style="display:none; max-width:640px; width:100%; margin:0 auto 40px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin:20px 0 16px;">
+      <button type="button" id="slBackBtn" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:6px 0;">&larr; Back</button>
+      <h2 class="display" style="margin:0; font-size:20px;">&#128678; Safety Lessons</h2>
+      <span style="width:50px;"></span>
+    </div>
+    <div id="slBody"></div>
+  </div>
   <div id="driverStoreView" style="display:none; max-width:640px; width:100%; margin:0 auto 40px;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin:20px 0 16px;">
       <button type="button" id="csBackBtn" style="background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:6px 0;">&larr; Back</button>
@@ -3155,6 +3179,95 @@ window.openEmailDraft = function(o){
     loadMyTimeOff();
   }
   document.querySelectorAll('.time-off-tile').forEach(t => t.addEventListener('click', showTimeOff));
+  // ---- Safety Lessons ----
+  // Lessons the Owner approved: a pop-up when one is waiting, then a few
+  // screens and a short quiz. Done when every answer is right.
+  let slData = null, slCur = null, slStep = 0, slPicks = [];
+  async function slPeek(){
+    try{
+      const r = await fetch(expBase() + '/safety-lessons', { headers: { 'Authorization': 'Bearer ' + driverToken } });
+      if(!r.ok) return;
+      slData = await r.json();
+      const open = slData.open || [];
+      document.querySelectorAll('.sl-tile').forEach(t => { t.style.display = (open.length || (slData.done || []).length) ? 'flex' : 'none'; });
+      document.querySelectorAll('.sl-tile-sub').forEach(x => { x.textContent = open.length ? `${open.length} lesson${open.length === 1 ? '' : 's'} to do · tap to start` : 'All caught up · tap to review'; });
+      if(open.length) slPopup(open[0]);
+    }catch(e){}
+  }
+  function slPopup(a){
+    if(document.getElementById('slPop') || document.getElementById('csPickup') || document.getElementById('bioFlow')) return;
+    const ov = document.createElement('div'); ov.id = 'slPop';
+    ov.style.cssText = 'position:fixed; inset:0; z-index:199989; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:18px;';
+    ov.innerHTML = `<div style="background:#fff; border-radius:16px; max-width:400px; width:100%; padding:22px 20px; text-align:center;">
+      <div style="font-size:40px;">🚦</div>
+      <div style="font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#A85A08; margin-top:4px;">Safety lesson</div>
+      <div style="font-size:21px; font-weight:800; margin-top:4px;">${driverEsc(a.lesson.title)}</div>
+      <div style="font-size:14px; color:var(--muted); margin:8px 0 16px;">${a.reason === 'motive' ? `Assigned after a dashcam event (${driverEsc(a.eventLabel)}).` : 'This week’s lesson.'} About 2 minutes, then 3 quick questions.</div>
+      <button type="button" id="slPopGo" style="width:100%; padding:14px; font-size:17px; font-weight:800; background:var(--brand-green); color:#fff; border:none; border-radius:10px;">Start</button>
+      <button type="button" id="slPopLater" style="width:100%; margin-top:8px; padding:11px; font-size:14px; background:#fff; border:1px solid var(--line); border-radius:10px;">Later</button></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#slPopLater').onclick = () => ov.remove();
+    ov.querySelector('#slPopGo').onclick = () => { ov.remove(); slOpen(a.id); };
+  }
+  function slShowList(){
+    showOnlyDriverGateView('driverSafetyView');
+    const body = document.getElementById('slBody'), open = (slData && slData.open) || [], done = (slData && slData.done) || [];
+    body.innerHTML = (open.length ? open.map(a => `<button type="button" class="sl-start" data-id="${driverEsc(a.id)}" style="display:block; width:100%; text-align:left; background:#fff; border:2px solid #F7941D; border-radius:12px; padding:14px; margin-bottom:10px; cursor:pointer; font-family:inherit;">
+        <div style="font-size:16px; font-weight:800;">${driverEsc(a.lesson.title)}</div>
+        <div style="font-size:13px; color:var(--muted); margin-top:2px;">${a.reason === 'motive' ? 'After a dashcam event: ' + driverEsc(a.eventLabel) : a.reason === 'weekly' ? 'This week’s lesson' : 'Assigned by the office'} · tap to start</div></button>`).join('') : '<p class="form-note">You’re all caught up.</p>')
+      + (done.length ? `<div style="font-weight:800; font-size:14px; margin:18px 0 6px;">Completed</div>${done.map(d => `<div style="font-size:13.5px; padding:6px 0; border-top:1px solid var(--line);">✓ ${driverEsc(d.title)} <span style="color:var(--muted);">· ${new Date(d.completedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></div>`).join('')}` : '');
+    body.querySelectorAll('.sl-start').forEach(b => b.onclick = () => slOpen(b.dataset.id));
+  }
+  function slOpen(id){
+    const a = ((slData && slData.open) || []).find(x => x.id === id); if(!a) return;
+    slCur = a; slStep = 0; slPicks = a.lesson.quiz.map(() => null);
+    showOnlyDriverGateView('driverSafetyView'); slDraw(); window.scrollTo(0, 0);
+  }
+  function slDraw(results){
+    const body = document.getElementById('slBody'), L = slCur.lesson, n = L.screens.length;
+    const bar = `<div style="display:flex; gap:4px; margin-bottom:14px;">${[...L.screens, { quiz: 1 }].map((_, i) => `<span style="flex:1; height:5px; border-radius:3px; background:${i <= slStep ? 'var(--brand-green)' : '#e5e2da'};"></span>`).join('')}</div>`;
+    const btn = (id, label, primary) => `<button type="button" id="${id}" style="width:100%; margin-top:10px; padding:14px; font-size:16px; font-weight:800; border-radius:10px; cursor:pointer; ${primary ? 'background:var(--brand-green); color:#fff; border:none;' : 'background:#fff; border:1px solid var(--line);'}">${label}</button>`;
+    if(slStep < n){
+      const s = L.screens[slStep];
+      body.innerHTML = bar + `<div style="font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#A85A08;">${driverEsc(L.title)} · ${slStep + 1} of ${n}</div>
+        <div style="background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:8px;">
+          <div style="font-size:20px; font-weight:800; line-height:1.2;">${driverEsc(s.heading)}</div>
+          <div style="font-size:16px; line-height:1.5; margin-top:10px;">${driverEsc(s.body)}</div></div>`
+        + btn('slNext', slStep === n - 1 ? 'Take the quiz' : 'Next', true) + (slStep ? btn('slBack', 'Back') : '');
+      body.querySelector('#slNext').onclick = () => { slStep++; slDraw(); window.scrollTo(0, 0); };
+      const bk = body.querySelector('#slBack'); if(bk) bk.onclick = () => { slStep--; slDraw(); };
+      return;
+    }
+    body.innerHTML = bar + `<div style="font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#A85A08;">${driverEsc(L.title)} · Quiz</div>`
+      + L.quiz.map((q, qi) => { const r = results && results[qi];
+        return `<div style="background:#fff; border:1px solid ${r ? (r.correct ? 'var(--brand-green)' : '#b3261e') : 'var(--line)'}; border-radius:14px; padding:14px; margin-top:10px;">
+          <div style="font-size:16px; font-weight:800; line-height:1.3;">${qi + 1}. ${driverEsc(q.q)}</div>
+          ${q.options.map((o, oi) => `<label style="display:flex; gap:10px; align-items:flex-start; padding:10px; margin-top:6px; border-radius:10px; border:1px solid ${slPicks[qi] === oi ? 'var(--brand-green)' : 'var(--line)'}; background:${slPicks[qi] === oi ? '#EAF6EE' : '#fff'}; font-size:15px; text-transform:none; letter-spacing:normal; cursor:pointer;"><input type="radio" name="slq${qi}" value="${oi}" ${slPicks[qi] === oi ? 'checked' : ''} style="margin-top:3px;"> <span>${driverEsc(o)}</span></label>`).join('')}
+          ${r ? `<div style="margin-top:8px; font-size:14px; font-weight:700; color:${r.correct ? '#00612C' : '#b3261e'};">${r.correct ? '✓ Correct' : '✗ Not quite — try again'}</div>${r.correct && r.why ? `<div style="font-size:13.5px; color:var(--muted); margin-top:2px;">${driverEsc(r.why)}</div>` : ''}` : ''}
+        </div>`; }).join('')
+      + `<p class="status-msg" id="slMsg" style="margin:8px 0 0;"></p>` + btn('slSubmit', results ? 'Check my answers again' : 'Check my answers', true) + btn('slBack', 'Back to the lesson');
+    body.querySelectorAll('input[type=radio]').forEach(x => x.onchange = () => { slPicks[Number(x.name.slice(3))] = Number(x.value); slDraw(results); });
+    body.querySelector('#slBack').onclick = () => { slStep = n - 1; slDraw(); window.scrollTo(0, 0); };
+    body.querySelector('#slSubmit').onclick = async e => {
+      const m = body.querySelector('#slMsg');
+      if(slPicks.some(p => p === null)){ m.textContent = 'Answer every question first.'; m.className = 'status-msg err'; return; }
+      e.currentTarget.disabled = true;
+      try{
+        const r = await fetch(expBase() + '/safety-lessons/' + encodeURIComponent(slCur.id) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + driverToken }, body: JSON.stringify({ answers: slPicks }) });
+        const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || 'Could not save.');
+        if(d.done){
+          body.innerHTML = `<div style="text-align:center; padding:30px 10px;"><div style="font-size:54px;">✅</div><div style="font-size:22px; font-weight:800; margin-top:6px;">Lesson complete</div><div style="font-size:15px; color:var(--muted); margin-top:6px;">${driverEsc(L.title)} — thanks for driving safe.</div>${btn('slDone', 'Done', true)}</div>`;
+          body.querySelector('#slDone').onclick = async () => { await slPeek(); slShowList(); };
+          return;
+        }
+        // Wrong answers are cleared so he picks again.
+        d.results.forEach((x, i) => { if(!x.correct) slPicks[i] = null; });
+        slDraw(d.results); window.scrollTo(0, 0);
+      }catch(err){ m.textContent = err.message; m.className = 'status-msg err'; e.currentTarget.disabled = false; }
+    };
+  }
+  document.querySelectorAll('.sl-tile').forEach(t => t.addEventListener('click', async () => { await slPeek(); slShowList(); }));
+  document.getElementById('slBackBtn').addEventListener('click', () => { if(slCur && document.getElementById('slBody').querySelector('#slNext, #slSubmit')){ slCur = null; slShowList(); return; } slCur = null; driverRole === 'wingman' ? showWingmanMenu() : showDriverMenu(); });
   // ---- Company Store (Printful) ----
   // Branded items the Owner set up in Printful. The employee pays Printful's
   // own cost (item, shipping, tax): by card, or by payroll deduction up to the
@@ -4314,6 +4427,7 @@ window.openEmailDraft = function(o){
     setTimeout(() => { try{ loadCrewLinks(); }catch(e){} }, 900);
     setTimeout(() => { try{ loadBioTask(); }catch(e){} }, 2500);
     setTimeout(() => { try{ csPeek(); }catch(e){} }, 1500);
+    setTimeout(() => { try{ slPeek(); }catch(e){} }, 1800);
     setTimeout(() => { try{ hunkResumeAfterReload(); }catch(e){} }, 400);   // back from a reload mid-photo?
     setTimeout(() => { try{ loadMyWorkPackages(); }catch(e){} }, 300);
     setTimeout(() => { try{ showMaterialsReminder(); }catch(e){} }, 900);
@@ -5532,7 +5646,7 @@ window.openEmailDraft = function(o){
   });
 
   // ---------- Wingman Portal ----------
-  const DRIVER_GATE_VIEW_IDS = ['driverCodeForm', 'driverMenuView', 'driverMoneyView', 'driverStoreView', 'driverTimeOffView', 'driverWorkPkgView', 'driverEsignView', 'driverInspectionView', 'driverNbhdView', 'driverTruckDocsView', 'driverEodView', 'driverWingmanView', 'driverJunkRemovalView', 'driverMovingView', 'wingmanMenuView', 'wingmanCaptainReviewView', 'driverWeightTicketView'];
+  const DRIVER_GATE_VIEW_IDS = ['driverCodeForm', 'driverMenuView', 'driverMoneyView', 'driverStoreView', 'driverSafetyView', 'driverTimeOffView', 'driverWorkPkgView', 'driverEsignView', 'driverInspectionView', 'driverNbhdView', 'driverTruckDocsView', 'driverEodView', 'driverWingmanView', 'driverJunkRemovalView', 'driverMovingView', 'wingmanMenuView', 'wingmanCaptainReviewView', 'driverWeightTicketView'];
   // Hides every HUNK Portal screen. Finds them on the page rather than via
   // DRIVER_GATE_VIEW_IDS, which isn't defined yet when the menu first shows.
   function hideAllDriverGateViews(){
@@ -5571,6 +5685,7 @@ window.openEmailDraft = function(o){
     setTimeout(() => { try{ loadCrewLinks(); }catch(e){} }, 900);
     setTimeout(() => { try{ loadBioTask(); }catch(e){} }, 2500);
     setTimeout(() => { try{ csPeek(); }catch(e){} }, 1500);
+    setTimeout(() => { try{ slPeek(); }catch(e){} }, 1800);
     hideAllDriverGateViews();   // newer screens (My Money, Onboarding Paperwork, ...) included
     loadDriveTodayOption();
     driverActiveTask = null;
@@ -10471,6 +10586,12 @@ window.openEmailDraft = function(o){
           <h3 id="comp_driverDocsHeading">Driver Documents</h3>
           <label style="max-width:260px;">DOT Physical Expiration Date <input type="date" id="comp_driverPhysicalExp"></label>
           <div id="comp_driverDocUploads" style="margin-top:14px;"></div>
+        </div>
+
+        <div class="panel" id="comp_safetyLessonsPanel">
+          <h3>&#128678; Safety Lessons</h3>
+          <p class="form-note" style="margin-top:0;">Short lessons with a 3-question quiz in the HUNK Portal. Drafts need the Owner&rsquo;s review before any driver sees them. A driver finishes when every answer is right.</p>
+          <div id="comp_slBox"><p class="form-note">Loading&hellip;</p></div>
         </div>
       </div>
 
@@ -16170,6 +16291,114 @@ window.openEmailDraft = function(o){
     return window.dashboardApi.set(CREW_LOANS_KEY, loans);
   }
 
+  // ---- Safety Lessons (Compliance -> Drivers) ----
+  // Drafts are reviewed and approved by the Owner; only approved lessons go
+  // out (weekly, after a failed Motive event, or sent from here).
+  let slAdmin = null;
+  async function loadSafetyLessonsPanel(){
+    const box = document.getElementById('comp_slBox'); if(!box) return;
+    try{ const r = await fetch(`${API_BASE}/api/admin/safety-lessons`, { headers: authHeaders() }); if(!r.ok){ box.innerHTML = '<p class="form-note">Could not load lessons.</p>'; return; } slAdmin = await r.json(); }catch(e){ return; }
+    const esc = extraPayEsc, d = slAdmin, st = d.settings || {}, fmt = iso => iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    const byId = Object.fromEntries(d.lessons.map(l => [l.id, l]));
+    const reason = a => a.reason === 'motive' ? 'Dashcam: ' + esc(a.eventLabel || '') : a.reason === 'weekly' ? 'Weekly' : 'Sent from here';
+    box.innerHTML = `
+      <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:10px;">
+        <label style="display:flex; gap:8px; align-items:center; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="sl_weekly" ${st.weeklyEnabled ? 'checked' : ''}> Send one approved lesson to every active driver each Monday</label>
+        <label style="display:flex; gap:8px; align-items:center; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="sl_onFail" ${st.assignOnMotiveFail !== false ? 'checked' : ''}> Send the matching lesson when a Motive event is marked Fail</label>
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead><tr><th style="text-align:left; padding:6px 4px; border-bottom:1px solid var(--line);">Lesson</th><th style="text-align:left; padding:6px 4px; border-bottom:1px solid var(--line);">Sent after</th><th style="text-align:left; padding:6px 4px; border-bottom:1px solid var(--line);">Status</th><th style="padding:6px 4px; border-bottom:1px solid var(--line);"></th></tr></thead>
+        <tbody>${d.lessons.map(l => `<tr data-id="${esc(l.id)}">
+          <td style="padding:7px 4px; border-bottom:1px solid var(--line);"><strong>${esc(l.title)}</strong><div class="form-note" style="margin:0;">${(l.screens || []).length} screens · ${(l.quiz || []).length} questions</div></td>
+          <td style="padding:7px 4px; border-bottom:1px solid var(--line); font-size:12px;">${(l.motiveTypes || []).map(t => esc(d.motiveLabels[t] || t)).join(', ') || '<span class="form-note">Weekly only</span>'}</td>
+          <td style="padding:7px 4px; border-bottom:1px solid var(--line); font-weight:700; color:${l.status === 'approved' ? 'var(--brand-green-dark)' : '#8a6d00'};">${l.status === 'approved' ? 'Approved' : 'Draft — needs review'}</td>
+          <td style="padding:7px 4px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap;">
+            <button type="button" class="btn-secondary sl-edit" style="padding:4px 10px; font-size:12px;">Review / Edit</button>
+            ${l.status === 'approved' ? '<button type="button" class="btn-secondary sl-send" style="padding:4px 10px; font-size:12px;">Send now</button>' : ''}</td></tr>`).join('')}</tbody>
+      </table>
+      <button type="button" class="btn-secondary" id="sl_new" style="margin-top:8px; font-size:12px;">+ New lesson</button>
+      <div id="sl_editor"></div>
+      <h4 style="margin:18px 0 6px;">Assigned lessons</h4>
+      ${d.assignments.length ? `<table style="width:100%; border-collapse:collapse; font-size:13px;"><tbody>${d.assignments.slice(0, 60).map(a => `<tr>
+        <td style="padding:6px 4px; border-bottom:1px solid var(--line);">${esc(a.employeeName)}</td>
+        <td style="padding:6px 4px; border-bottom:1px solid var(--line);">${esc((byId[a.lessonId] || {}).title || a.lessonId)}<div class="form-note" style="margin:0;">${reason(a)} · ${fmt(a.assignedAt)}</div></td>
+        <td style="padding:6px 4px; border-bottom:1px solid var(--line); font-weight:700; color:${a.completedAt ? 'var(--brand-green-dark)' : 'var(--muted)'};">${a.completedAt ? `Done ${fmt(a.completedAt)} · ${a.firstTryCorrect}/${a.questions} first try` : 'Not done yet'}</td>
+        <td style="padding:6px 4px; border-bottom:1px solid var(--line); text-align:right;">${a.completedAt ? '' : `<button type="button" class="btn-secondary sl-unassign" data-id="${esc(a.id)}" style="padding:3px 8px; font-size:11px;">Remove</button>`}</td></tr>`).join('')}</tbody></table>` : '<p class="form-note">None yet. Approve a lesson, then turn on the weekly send or use Send now.</p>'}`;
+    const saveSettings = async () => {
+      const safetyLessons = { weeklyEnabled: box.querySelector('#sl_weekly').checked, assignOnMotiveFail: box.querySelector('#sl_onFail').checked };
+      try{ const r = await fetch(`${API_BASE}/api/admin/app-settings`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ settings: { safetyLessons } }) }); if(!r.ok) throw 0; if(window.appSettings) window.appSettings.safetyLessons = safetyLessons; }catch(e){ alert('Could not save the setting.'); }
+    };
+    box.querySelector('#sl_weekly').onchange = saveSettings; box.querySelector('#sl_onFail').onchange = saveSettings;
+    box.querySelectorAll('.sl-edit').forEach(b => b.onclick = () => slEditLesson(byId[b.closest('tr').dataset.id]));
+    box.querySelector('#sl_new').onclick = () => slEditLesson({ id: '', title: '', topic: '', source: '', motiveTypes: [], status: 'draft', screens: [{ heading: '', body: '' }], quiz: [{ q: '', options: ['', '', ''], correct: 0, why: '' }] });
+    box.querySelectorAll('.sl-send').forEach(b => b.onclick = async () => {
+      const l = byId[b.closest('tr').dataset.id];
+      const names = prompt(`Send "${l.title}" to which drivers?\n\nLeave blank for every active driver (${d.drivers.length}), or type names separated by commas.`, '');
+      if(names === null) return;
+      const employees = names.split(',').map(s => s.trim()).filter(Boolean);
+      const r = await fetch(`${API_BASE}/api/admin/safety-lessons/assign`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ lessonId: l.id, employees }) });
+      const x = await r.json().catch(() => ({})); if(!r.ok) return alert(x.error || 'Could not send.');
+      alert(`Sent to ${x.assigned}.${x.skipped ? ` ${x.skipped} already had it open.` : ''}`); loadSafetyLessonsPanel();
+    });
+    box.querySelectorAll('.sl-unassign').forEach(b => b.onclick = async () => {
+      if(!confirm('Remove this lesson from his list?')) return;
+      await fetch(`${API_BASE}/api/admin/safety-lessons/assignments/${encodeURIComponent(b.dataset.id)}/cancel`, { method: 'POST', headers: authHeaders() }); loadSafetyLessonsPanel();
+    });
+  }
+  function slEditLesson(l){
+    const ed = document.getElementById('sl_editor'), esc = extraPayEsc, labels = slAdmin.motiveLabels || {};
+    const L = JSON.parse(JSON.stringify(l));
+    const draw = () => {
+      ed.innerHTML = `<div style="border:2px solid var(--line); border-radius:12px; padding:14px; margin-top:12px; background:#fcfbf8;">
+        <div style="display:flex; justify-content:space-between; align-items:center;"><strong>${L.id ? 'Review lesson' : 'New lesson'}</strong><button type="button" class="btn-secondary" id="sle_close" style="padding:3px 10px; font-size:12px;">Close</button></div>
+        <label>Title <input type="text" id="sle_title" value="${esc(L.title)}"></label>
+        <label>Source / credit <input type="text" id="sle_source" value="${esc(L.source || '')}" placeholder="e.g. FMCSA, NHTSA"></label>
+        <div style="font-size:12px; font-weight:700; margin:10px 0 4px;">Send automatically after a failed Motive event of type:</div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px 14px;">${Object.keys(labels).map(t => `<label style="display:flex; gap:5px; align-items:center; text-transform:none; letter-spacing:normal; font-size:12px; margin:0;"><input type="checkbox" class="sle_mt" value="${esc(t)}" ${L.motiveTypes.includes(t) ? 'checked' : ''}> ${esc(labels[t])}</label>`).join('')}</div>
+        <div style="font-size:12px; font-weight:700; margin:14px 0 4px;">Screens (what the driver reads, one at a time)</div>
+        ${L.screens.map((s, i) => `<div style="border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:6px; background:#fff;">
+          <div style="display:flex; justify-content:space-between;"><span class="form-note" style="margin:0;">Screen ${i + 1}</span>${L.screens.length > 1 ? `<button type="button" class="sle_delScreen" data-i="${i}" style="background:none; border:none; color:#b3261e; cursor:pointer; font-size:12px;">Remove</button>` : ''}</div>
+          <input type="text" class="sle_sh" data-i="${i}" value="${esc(s.heading)}" placeholder="Heading" style="font-weight:700;">
+          <textarea class="sle_sb" data-i="${i}" rows="3" style="width:100%; margin-top:4px;">${esc(s.body)}</textarea></div>`).join('')}
+        <button type="button" class="btn-secondary" id="sle_addScreen" style="font-size:12px; padding:3px 10px;">+ Screen</button>
+        <div style="font-size:12px; font-weight:700; margin:14px 0 4px;">Quiz (pick the correct answer with the circle)</div>
+        ${L.quiz.map((q, i) => `<div style="border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:6px; background:#fff;">
+          <div style="display:flex; justify-content:space-between;"><span class="form-note" style="margin:0;">Question ${i + 1}</span>${L.quiz.length > 1 ? `<button type="button" class="sle_delQ" data-i="${i}" style="background:none; border:none; color:#b3261e; cursor:pointer; font-size:12px;">Remove</button>` : ''}</div>
+          <input type="text" class="sle_q" data-i="${i}" value="${esc(q.q)}" placeholder="Question" style="font-weight:700;">
+          ${q.options.map((o, oi) => `<div style="display:flex; gap:6px; align-items:center; margin-top:4px;"><input type="radio" name="sle_c${i}" class="sle_c" data-i="${i}" value="${oi}" ${q.correct === oi ? 'checked' : ''}><input type="text" class="sle_o" data-i="${i}" data-oi="${oi}" value="${esc(o)}" placeholder="Answer ${oi + 1}" style="flex:1;"></div>`).join('')}
+          <input type="text" class="sle_why" data-i="${i}" value="${esc(q.why || '')}" placeholder="Why it's right (shown after he answers)" style="margin-top:4px; font-size:12px;"></div>`).join('')}
+        <button type="button" class="btn-secondary" id="sle_addQ" style="font-size:12px; padding:3px 10px;">+ Question</button>
+        <p class="status-msg" id="sle_msg"></p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="sle_save">Save as draft</button>
+          <button type="button" id="sle_approve" ${slAdmin.canApprove ? '' : 'disabled'} style="background:var(--brand-green); color:#fff; border:none; border-radius:8px; padding:8px 16px; font-weight:700;">${L.status === 'approved' ? 'Save (stays approved)' : 'Approve'}</button>${slAdmin.canApprove ? '' : '<span class="form-note" style="margin:0; align-self:center;">Only the Owner can approve.</span>'}
+        </div></div>`;
+      const collect = () => {
+        L.title = ed.querySelector('#sle_title').value; L.source = ed.querySelector('#sle_source').value;
+        L.motiveTypes = [...ed.querySelectorAll('.sle_mt:checked')].map(x => x.value);
+        ed.querySelectorAll('.sle_sh').forEach(x => L.screens[x.dataset.i].heading = x.value);
+        ed.querySelectorAll('.sle_sb').forEach(x => L.screens[x.dataset.i].body = x.value);
+        ed.querySelectorAll('.sle_q').forEach(x => L.quiz[x.dataset.i].q = x.value);
+        ed.querySelectorAll('.sle_o').forEach(x => L.quiz[x.dataset.i].options[x.dataset.oi] = x.value);
+        ed.querySelectorAll('.sle_c:checked').forEach(x => L.quiz[x.dataset.i].correct = Number(x.value));
+        ed.querySelectorAll('.sle_why').forEach(x => L.quiz[x.dataset.i].why = x.value);
+      };
+      ed.querySelector('#sle_close').onclick = () => { ed.innerHTML = ''; };
+      ed.querySelector('#sle_addScreen').onclick = () => { collect(); L.screens.push({ heading: '', body: '' }); draw(); };
+      ed.querySelector('#sle_addQ').onclick = () => { collect(); L.quiz.push({ q: '', options: ['', '', ''], correct: 0, why: '' }); draw(); };
+      ed.querySelectorAll('.sle_delScreen').forEach(b => b.onclick = () => { collect(); L.screens.splice(b.dataset.i, 1); draw(); });
+      ed.querySelectorAll('.sle_delQ').forEach(b => b.onclick = () => { collect(); L.quiz.splice(b.dataset.i, 1); draw(); });
+      const save = async status => {
+        collect(); const m = ed.querySelector('#sle_msg');
+        const r = await fetch(`${API_BASE}/api/admin/safety-lessons/save`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ lesson: Object.assign({}, L, { status }) }) });
+        const x = await r.json().catch(() => ({})); if(!r.ok){ m.textContent = x.error || 'Could not save.'; m.className = 'status-msg err'; return; }
+        ed.innerHTML = ''; loadSafetyLessonsPanel();
+      };
+      ed.querySelector('#sle_save').onclick = () => save('draft');
+      ed.querySelector('#sle_approve').onclick = () => save('approved');
+    };
+    draw(); ed.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   // ---- Company Store orders (HUNK Portal -> Company Store, via Printful) ----
   // Orders over the "no approval needed" amount wait here. Payroll orders
   // come off the paycheck in the Loans & Store column below.
@@ -17129,6 +17358,7 @@ window.openEmailDraft = function(o){
     if(section === 'business') loadCompW9();
     document.getElementById('comp_trucks').style.display = section === 'trucks' ? 'block' : 'none';
     document.getElementById('comp_drivers').style.display = section === 'drivers' ? 'block' : 'none';
+    if(section === 'drivers') loadSafetyLessonsPanel();
     document.getElementById('comp_insurance').style.display = section === 'insurance' ? 'block' : 'none';
     if(section === 'insurance') loadCompInsuranceData();
     document.querySelectorAll('.comp-section-btn').forEach(btn => {
