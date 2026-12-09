@@ -7851,7 +7851,10 @@ app.post('/api/admin/safety-lessons/save', requireAuth, requireAdmin, async (req
     const l = (req.body || {}).lesson || {};
     const clean = s => String(s || '').trim();
     const screens = (Array.isArray(l.screens) ? l.screens : []).map(s => ({ heading: clean(s.heading).slice(0, 120), body: clean(s.body).slice(0, 2000) })).filter(s => s.heading || s.body);
-    const quiz = (Array.isArray(l.quiz) ? l.quiz : []).map(q => ({ q: clean(q.q).slice(0, 300), options: (q.options || []).map(o => clean(o).slice(0, 200)).filter(Boolean).slice(0, 5), correct: Number(q.correct) || 0, why: clean(q.why).slice(0, 400) })).filter(q => q.q && q.options.length >= 2 && q.correct < q.options.length);
+    // Blank answers are dropped; the correct one keeps pointing at the same text.
+    const quiz = (Array.isArray(l.quiz) ? l.quiz : []).map(q => { const all = (q.options || []).map(o => clean(o).slice(0, 200)), c = Number(q.correct) || 0;
+      return all[c] ? { q: clean(q.q).slice(0, 300), options: all.filter(Boolean).slice(0, 5), correct: all.slice(0, c).filter(Boolean).length, why: clean(q.why).slice(0, 400) } : null; })
+      .filter(q => q && q.q && q.options.length >= 2 && q.correct < q.options.length);
     if (!clean(l.title) || !screens.length || !quiz.length) return res.status(400).json({ error: 'A lesson needs a title, at least one screen and at least one complete quiz question.' });
     const list = await loadSafetyLessons();
     const i = list.findIndex(x => x.id === l.id);

@@ -16313,6 +16313,7 @@ window.openEmailDraft = function(o){
           <td style="padding:7px 4px; border-bottom:1px solid var(--line); font-size:12px;">${(l.motiveTypes || []).map(t => esc(d.motiveLabels[t] || t)).join(', ') || '<span class="form-note">Weekly only</span>'}</td>
           <td style="padding:7px 4px; border-bottom:1px solid var(--line); font-weight:700; color:${l.status === 'approved' ? 'var(--brand-green-dark)' : '#8a6d00'};">${l.status === 'approved' ? 'Approved' : 'Draft — needs review'}</td>
           <td style="padding:7px 4px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap;">
+            <button type="button" class="btn-secondary sl-preview" style="padding:4px 10px; font-size:12px;">&#128241; Preview</button>
             <button type="button" class="btn-secondary sl-edit" style="padding:4px 10px; font-size:12px;">Review / Edit</button>
             ${l.status === 'approved' ? '<button type="button" class="btn-secondary sl-send" style="padding:4px 10px; font-size:12px;">Send now</button>' : ''}</td></tr>`).join('')}</tbody>
       </table>
@@ -16330,6 +16331,7 @@ window.openEmailDraft = function(o){
     };
     box.querySelector('#sl_weekly').onchange = saveSettings; box.querySelector('#sl_onFail').onchange = saveSettings;
     box.querySelectorAll('.sl-edit').forEach(b => b.onclick = () => slEditLesson(byId[b.closest('tr').dataset.id]));
+    box.querySelectorAll('.sl-preview').forEach(b => b.onclick = () => slPreview(byId[b.closest('tr').dataset.id]));
     box.querySelector('#sl_new').onclick = () => slEditLesson({ id: '', title: '', topic: '', source: '', motiveTypes: [], status: 'draft', screens: [{ heading: '', body: '' }], quiz: [{ q: '', options: ['', '', ''], correct: 0, why: '' }] });
     box.querySelectorAll('.sl-send').forEach(b => b.onclick = async () => {
       const l = byId[b.closest('tr').dataset.id];
@@ -16344,6 +16346,65 @@ window.openEmailDraft = function(o){
       if(!confirm('Remove this lesson from his list?')) return;
       await fetch(`${API_BASE}/api/admin/safety-lessons/assignments/${encodeURIComponent(b.dataset.id)}/cancel`, { method: 'POST', headers: authHeaders() }); loadSafetyLessonsPanel();
     });
+  }
+  // Shows a lesson the way a driver sees it in the HUNK Portal (phone-sized),
+  // quiz included. Nothing is saved or sent.
+  function slPreview(L){
+    const esc = extraPayEsc, n = L.screens.length;
+    let step = 0, picks = L.quiz.map(() => null), results = null;
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:16px;';
+    ov.innerHTML = `<div style="width:390px; max-width:100%; height:min(800px, 94vh); background:#f4f2ec; border-radius:28px; border:8px solid #222; display:flex; flex-direction:column; overflow:hidden;">
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#222; color:#fff; font-size:12px;"><span>Preview — what the driver sees</span><button type="button" id="slpClose" style="background:#fff; color:#222; border:none; border-radius:6px; padding:3px 10px; font-size:12px; cursor:pointer;">Close</button></div>
+      <div id="slpBody" style="flex:1; overflow-y:auto; padding:16px 14px 24px;"></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#slpClose').onclick = () => ov.remove();
+    ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+    const body = ov.querySelector('#slpBody');
+    const btn = (id, label, primary) => `<button type="button" id="${id}" style="width:100%; margin-top:10px; padding:14px; font-size:16px; font-weight:800; border-radius:10px; cursor:pointer; ${primary ? 'background:var(--brand-green); color:#fff; border:none;' : 'background:#fff; border:1px solid var(--line);'}">${label}</button>`;
+    const draw = () => {
+      const bar = `<div style="display:flex; gap:4px; margin-bottom:14px;">${[...L.screens, 0].map((_, i) => `<span style="flex:1; height:5px; border-radius:3px; background:${i <= step ? 'var(--brand-green)' : '#e5e2da'};"></span>`).join('')}</div>`;
+      const tag = t => `<div style="font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#A85A08;">${esc(L.title)} · ${t}</div>`;
+      if(step === -1){
+        body.innerHTML = `<div style="background:#fff; border-radius:16px; padding:22px 20px; text-align:center; margin-top:40px;">
+          <div style="font-size:40px;">🚦</div><div style="font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#A85A08; margin-top:4px;">Safety lesson</div>
+          <div style="font-size:21px; font-weight:800; margin-top:4px;">${esc(L.title)}</div>
+          <div style="font-size:14px; color:var(--muted); margin:8px 0 6px;">This week’s lesson. About 2 minutes, then ${L.quiz.length} quick question${L.quiz.length === 1 ? '' : 's'}.</div>${btn('slpGo', 'Start', true)}</div>
+          <p class="form-note" style="text-align:center;">This is the pop-up he gets when a lesson is waiting.</p>`;
+        body.querySelector('#slpGo').onclick = () => { step = 0; draw(); };
+        return;
+      }
+      if(step < n){
+        const s = L.screens[step];
+        body.innerHTML = bar + tag(`${step + 1} of ${n}`) + `<div style="background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; margin-top:8px;">
+          <div style="font-size:20px; font-weight:800; line-height:1.2;">${esc(s.heading)}</div><div style="font-size:16px; line-height:1.5; margin-top:10px; white-space:pre-line;">${esc(s.body)}</div></div>`
+          + btn('slpNext', step === n - 1 ? 'Take the quiz' : 'Next', true) + btn('slpBack', 'Back');
+        body.querySelector('#slpNext').onclick = () => { step++; draw(); body.scrollTop = 0; };
+        body.querySelector('#slpBack').onclick = () => { step--; draw(); };
+        return;
+      }
+      if(step > n){
+        body.innerHTML = `<div style="text-align:center; padding:60px 10px;"><div style="font-size:54px;">✅</div><div style="font-size:22px; font-weight:800; margin-top:6px;">Lesson complete</div><div style="font-size:15px; color:var(--muted); margin-top:6px;">${esc(L.title)} — thanks for driving safe.</div>${btn('slpAgain', 'Preview again', false)}</div>`;
+        body.querySelector('#slpAgain').onclick = () => { step = -1; picks = L.quiz.map(() => null); results = null; draw(); };
+        return;
+      }
+      body.innerHTML = bar + tag('Quiz') + L.quiz.map((q, qi) => { const r = results && results[qi];
+        return `<div style="background:#fff; border:1px solid ${r ? (r.correct ? 'var(--brand-green)' : '#b3261e') : 'var(--line)'}; border-radius:14px; padding:14px; margin-top:10px;">
+          <div style="font-size:16px; font-weight:800; line-height:1.3;">${qi + 1}. ${esc(q.q)}</div>
+          ${q.options.map((o, oi) => `<label style="display:flex; gap:10px; align-items:flex-start; padding:10px; margin-top:6px; border-radius:10px; border:1px solid ${picks[qi] === oi ? 'var(--brand-green)' : 'var(--line)'}; background:${picks[qi] === oi ? '#EAF6EE' : '#fff'}; font-size:15px; font-weight:400; text-transform:none; letter-spacing:normal; cursor:pointer;"><input type="radio" name="slpq${qi}" value="${oi}" ${picks[qi] === oi ? 'checked' : ''} style="margin-top:3px; width:auto;"> <span>${esc(o)}</span></label>`).join('')}
+          ${r ? `<div style="margin-top:8px; font-size:14px; font-weight:700; color:${r.correct ? '#00612C' : '#b3261e'};">${r.correct ? '✓ Correct' : '✗ Not quite — try again'}</div>${r.correct && q.why ? `<div style="font-size:13.5px; color:var(--muted); margin-top:2px;">${esc(q.why)}</div>` : ''}` : ''}</div>`; }).join('')
+        + `<p class="status-msg" id="slpMsg" style="margin:8px 0 0;"></p>` + btn('slpSubmit', results ? 'Check my answers again' : 'Check my answers', true) + btn('slpBack', 'Back to the lesson');
+      body.querySelectorAll('input[type=radio]').forEach(x => x.onchange = () => { picks[Number(x.name.slice(4))] = Number(x.value); draw(); });
+      body.querySelector('#slpBack').onclick = () => { step = n - 1; draw(); body.scrollTop = 0; };
+      body.querySelector('#slpSubmit').onclick = () => {
+        if(picks.some(p => p === null)){ const m = body.querySelector('#slpMsg'); m.textContent = 'Answer every question first.'; m.className = 'status-msg err'; return; }
+        results = L.quiz.map((q, i) => ({ correct: picks[i] === q.correct }));
+        if(results.every(r => r.correct)){ step = n + 1; draw(); return; }
+        results.forEach((r, i) => { if(!r.correct) picks[i] = null; });
+        draw(); body.scrollTop = 0;
+      };
+    };
+    step = -1; draw();
   }
   function slEditLesson(l){
     const ed = document.getElementById('sl_editor'), esc = extraPayEsc, labels = slAdmin.motiveLabels || {};
@@ -16370,6 +16431,7 @@ window.openEmailDraft = function(o){
         <button type="button" class="btn-secondary" id="sle_addQ" style="font-size:12px; padding:3px 10px;">+ Question</button>
         <p class="status-msg" id="sle_msg"></p>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="sle_preview">&#128241; Preview</button>
           <button type="button" class="btn-secondary" id="sle_save">Save as draft</button>
           <button type="button" id="sle_approve" ${slAdmin.canApprove ? '' : 'disabled'} style="background:var(--brand-green); color:#fff; border:none; border-radius:8px; padding:8px 16px; font-weight:700;">${L.status === 'approved' ? 'Save (stays approved)' : 'Approve'}</button>${slAdmin.canApprove ? '' : '<span class="form-note" style="margin:0; align-self:center;">Only the Owner can approve.</span>'}
         </div></div>`;
@@ -16393,6 +16455,13 @@ window.openEmailDraft = function(o){
         const r = await fetch(`${API_BASE}/api/admin/safety-lessons/save`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ lesson: Object.assign({}, L, { status }) }) });
         const x = await r.json().catch(() => ({})); if(!r.ok){ m.textContent = x.error || 'Could not save.'; m.className = 'status-msg err'; return; }
         ed.innerHTML = ''; loadSafetyLessonsPanel();
+      };
+      ed.querySelector('#sle_preview').onclick = () => {
+        collect();
+        // Preview what would be saved: blank screens/questions left out.
+        const P = Object.assign({}, L, { screens: L.screens.filter(x => x.heading.trim() || x.body.trim()), quiz: L.quiz.filter(q => q.q.trim() && (q.options[q.correct] || '').trim()).map(q => Object.assign({}, q, { options: q.options.filter(o => o.trim()), correct: q.options.slice(0, q.correct).filter(o => o.trim()).length })).filter(q => q.options.length >= 2) });
+        if(!P.screens.length || !P.quiz.length) return alert('Add at least one screen and one complete question to preview.');
+        slPreview(P);
       };
       ed.querySelector('#sle_save').onclick = () => save('draft');
       ed.querySelector('#sle_approve').onclick = () => save('approved');
