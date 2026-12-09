@@ -9105,7 +9105,8 @@ window.openEmailDraft = function(o){
 
     <div class="panel" id="rosterListPanel">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;"><h3 style="margin:0;">Current Roster (<span id="rosterListCount">0</span>)</h3>
-        <button type="button" class="roster-admin-col" id="bioRequestAllBtn" style="background:#fff; border:1px solid #f0a35b; color:#b4610f; border-radius:6px; padding:6px 12px; font-weight:700; cursor:pointer;">&#128248; Request Bio &amp; Photo from everyone</button></div>
+        <span style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="roster-admin-col" id="rosterReactivateBtn" style="background:#fff; border:1px solid var(--line); color:var(--brand-green-dark); border-radius:6px; padding:6px 12px; font-weight:700; cursor:pointer;">&#8635; Reactivate a former employee</button>
+        <button type="button" class="roster-admin-col" id="bioRequestAllBtn" style="background:#fff; border:1px solid #f0a35b; color:#b4610f; border-radius:6px; padding:6px 12px; font-weight:700; cursor:pointer;">&#128248; Request Bio &amp; Photo from everyone</button></span></div>
       <div style="margin:0 0 10px;"><input type="text" id="rosterListSearch" placeholder="Search names..." style="max-width:260px;"></div>
       <div id="rosterRemovedWrap" style="display:none; margin:0 0 12px; font-size:13px; background:var(--offwhite); border:1px solid var(--line); border-radius:8px; padding:8px 12px;"></div>
       <div style="overflow-x:auto;"><table class="stack-mobile" style="width:100%; border-collapse:collapse; font-size:13px;">
@@ -12678,6 +12679,63 @@ window.openEmailDraft = function(o){
       row.style.background = '#f1f8f3'; setTimeout(() => { row.style.background = ''; }, 900);
     }catch(err){ inp.style.borderColor = '#b3261e'; inp.title = err.message; alert(err.message); }
   });
+  // Reactivate a former employee: back on the roster, sign-in restored, and
+  // (if he drives) his Compliance driver record and documents turned back on.
+  async function openReactivateFormer(){
+    const esc = rosterManualEsc, docName = { license: 'License', physical: 'DOT Physical', application: 'Driver Application', roadtest: 'Road Test' };
+    const fmt = d => d ? new Date(d.length === 10 ? d + 'T00:00:00' : d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.5); display:flex; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto;';
+    ov.innerHTML = `<div style="background:#fff; border-radius:12px; max-width:720px; width:100%; padding:18px 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;"><h3 style="margin:0;">Reactivate a former employee</h3><button type="button" id="rfClose" style="background:none; border:none; font-size:22px; cursor:pointer; color:var(--muted);" aria-label="Close">×</button></div>
+      <p class="form-note" style="margin:4px 0 10px;">Everyone who was on a past payroll, a past driver, or removed from the roster. Reactivating puts him back on the roster with HUNK Portal sign-in. If he drives, his old driver documents come back with him in Compliance.</p>
+      <input type="text" id="rfSearch" placeholder="Search names..." style="max-width:260px; margin:0 0 8px;">
+      <div id="rfList"><p class="form-note">Loading…</p></div></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#rfClose').onclick = () => ov.remove();
+    ov.addEventListener('click', e => { if(e.target === ov) ov.remove(); });
+    let former = [];
+    try{ const r = await fetch(`${API_BASE}/api/admin/roster/former`, { headers: authHeaders() }); if(handleAuthFailure(r)) return; former = (await r.json()).former || []; }
+    catch(err){ ov.querySelector('#rfList').innerHTML = '<p class="form-note">Could not load — check your connection.</p>'; return; }
+    const today = new Date().toISOString().slice(0, 10);
+    const draw = () => {
+      const q = ov.querySelector('#rfSearch').value.trim().toLowerCase(), rows = former.filter(p => !q || p.name.toLowerCase().includes(q));
+      ov.querySelector('#rfList').innerHTML = !former.length ? '<p class="form-note">No former employees on file.</p>' : !rows.length ? '<p class="form-note">No match.</p>' : rows.map(p => {
+        const docs = p.driverDocs || [], exp = p.physicalExpiration;
+        const driverLine = p.wasDriver || docs.length ? `<div style="font-size:12.5px; margin-top:3px;">🚚 Driver documents on file: ${docs.length ? docs.map(d => docName[d]).join(', ') : 'none'}${exp ? ` · physical ${exp <= today ? '<span style="color:#B3261E; font-weight:700;">expired ' + esc(fmt(exp)) + '</span>' : 'good until ' + esc(fmt(exp))}` : ''}</div>` : '';
+        return `<div class="rf-row" data-name="${esc(p.name)}" style="border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+          <div style="flex:1; min-width:220px;"><div style="font-weight:700;">${esc(p.name)}</div>
+            <div class="form-note" style="margin:0;">${p.lastPaidWeek ? 'Last paid wk of ' + esc(fmt(p.lastPaidWeek)) : 'Never on payroll'}${p.removedAt ? ' · removed ' + esc(fmt(p.removedAt)) : ''}</div>${driverLine}</div>
+          <label style="display:flex; gap:6px; align-items:center; margin:0; text-transform:none; letter-spacing:normal; font-size:13px; font-weight:400;"><input type="checkbox" class="rf-driver" ${p.wasDriver ? 'checked' : ''} style="width:auto;"> Driver</label>
+          <button type="button" class="rf-go" style="background:var(--brand-green); color:#fff; border:none; border-radius:8px; padding:7px 14px; font-weight:700; cursor:pointer;">Reactivate</button></div>`;
+      }).join('');
+      ov.querySelectorAll('.rf-go').forEach(b => b.onclick = async () => {
+        const row = b.closest('.rf-row'), name = row.dataset.name, driver = row.querySelector('.rf-driver').checked;
+        if(!confirm(`Reactivate ${name}${driver ? ' as a driver' : ''}?`)) return;
+        b.disabled = true; b.textContent = 'Saving…';
+        try{
+          const r = await fetch(`${API_BASE}/api/admin/roster/reactivate`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ name, driver }) });
+          const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || 'Could not save.');
+          const lines = [`${name} is back on the roster.`];
+          lines.push(d.signIn === 'payroll' ? 'HUNK Portal sign-in: from payroll, as before.' : d.signIn === 'carried' ? 'HUNK Portal sign-in: his last 4 from his old payroll were carried over, so he can sign in now.' : 'HUNK Portal sign-in: add his last 4 under Roster Additions (none on file).');
+          if(driver){
+            const missing = ['license', 'physical', 'application', 'roadtest'].filter(k => !(d.docs || []).includes(k));
+            lines.push((d.docs || []).length ? `Driver documents restored: ${d.docs.map(k => docName[k]).join(', ')}.` : 'No driver documents on file from before.');
+            if(missing.length) lines.push(`Still needed: ${missing.map(k => docName[k]).join(', ')}.`);
+            if(d.physicalExpiration && d.physicalExpiration <= today) lines.push(`His DOT physical expired ${fmt(d.physicalExpiration)} — he needs a new one before driving.`);
+            lines.push('Check his license is still valid in Compliance → Drivers.');
+          }
+          alert(lines.join('\n\n'));
+          former = former.filter(p => p.name !== name); draw();
+          if(window.invalidateRosterCache) window.invalidateRosterCache();
+          await loadEmployeeRosterView();
+        }catch(err){ alert(err.message); b.disabled = false; b.textContent = 'Reactivate'; }
+      });
+    };
+    ov.querySelector('#rfSearch').addEventListener('input', draw);
+    draw();
+  }
+  document.getElementById('rosterReactivateBtn').addEventListener('click', openReactivateFormer);
   // Remove (terminated) / Undo -- Administrator.
   async function loadRosterRemovedList(){
     const wrap = document.getElementById('rosterRemovedWrap');

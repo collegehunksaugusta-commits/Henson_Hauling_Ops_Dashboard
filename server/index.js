@@ -7913,8 +7913,11 @@ async function loadSafetyLessons() {
 async function loadSafetyAssignments() { return JSON.parse(await redis.get(SAFETY_ASSIGN_KEY) || '[]'); }
 async function saveSafetyAssignments(list) { await redis.set(SAFETY_ASSIGN_KEY, JSON.stringify(list.slice(-3000))); }
 async function activeDriverRoster() {
-  const drivers = JSON.parse(await redis.get('compliance-drivers') || '[]');
-  return drivers.filter(d => d && d.active && d.employeeName).map(d => d.employeeName);
+  const [driversRaw, weeksRaw, manualRaw] = await Promise.all([redis.get('compliance-drivers'), redis.get('labor-weeks'), redis.get('roster-manual-additions')]);
+  const weeks = JSON.parse(weeksRaw || '[]');
+  await loadRosterRemoved(weeks);
+  const onRoster = new Set(computeRosterNames(weeks, JSON.parse(manualRaw || '[]')).map(nameCoreKey));   // no one who's left
+  return JSON.parse(driversRaw || '[]').filter(d => d && d.active && d.employeeName && onRoster.has(nameCoreKey(d.employeeName))).map(d => d.employeeName);
 }
 // Adds an assignment unless the same person already has that lesson open.
 function safetyAssign(list, lesson, employeeName, reason, extra) {
@@ -9510,6 +9513,76 @@ app.post('/api/admin/roster/restore', requireAuth, requireAdmin, async (req, res
     console.log(`[roster] ${name} restored by ${req.userEmail || ''}`);
     res.json({ ok: true });
   } catch (err) { res.status(500).json({ error: 'Could not restore.' }); }
+});
+// ---- Former employees: list and Reactivate (Employee Roster) ----
+// Anyone who was on a payroll week, a Compliance driver, or removed, and
+// isn't on the roster now. Reactivating puts them back on the roster (Roster
+// Additions until they show up on payroll again, with their last-4 from
+// their last payroll week so HUNK Portal sign-in works right away) and, if
+// they drive, turns their Compliance driver record back on -- their driver
+// documents are filed by name, so the old ones come back with them.
+const DRIVER_DOC_KINDS = ['license', 'physical', 'application', 'roadtest'];
+app.get('/api/admin/roster/former', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const [weeksRaw, manualRaw, driversRaw, rolesRaw] = await Promise.all([redis.get('labor-weeks'), redis.get('roster-manual-additions'), redis.get('compliance-drivers'), redis.get(EMPLOYEE_ROLES_KEY)]);
+    const weeks = JSON.parse(weeksRaw || '[]'), drivers = JSON.parse(driversRaw || '[]'), roles = JSON.parse(rolesRaw || '{}');
+    await loadRosterRemoved(weeks);
+    const current = new Set(computeRosterNames(weeks, JSON.parse(manualRaw || '[]')).map(nameCoreKey));
+    const people = {};
+    const add = (name, extra) => {
+      const k = nameCoreKey(name); if (!k || current.has(k)) return;
+      const p = people[k] = people[k] || { name, key: k };
+      Object.assign(p, extra);
+    };
+    weeks.slice().sort((a, b) => (a.weekStart || '').localeCompare(b.weekStart || '')).forEach(w => (w.employees || []).forEach(e => { if (e && e.name) add(e.name, { name: e.name, lastPaidWeek: w.weekStart }); }));
+    drivers.forEach(d => { if (d && d.employeeName) add(d.employeeName, { wasDriver: true, physicalExpiration: d.physicalExpiration || '' }); });
+    Object.entries(rosterRemoved).forEach(([k, r]) => { if (rosterRemovedActive.has(k)) add(r.name, { removedAt: r.removedAt }); });
+    const list = Object.values(people);
+    // Which driver documents are on file for each.
+    const docKeys = list.flatMap(p => DRIVER_DOC_KINDS.map(t => driverDocStoreKey(p.name, t)));
+    const exists = docKeys.length ? await Promise.all(docKeys.map(k => redis.exists(k))) : [];
+    list.forEach((p, i) => {
+      p.driverDocs = DRIVER_DOC_KINDS.filter((t, j) => exists[i * DRIVER_DOC_KINDS.length + j]);
+      const r = roles[p.key]; if (r) p.role = { captain: !!r.captain, wingman: !!r.wingman };
+      p.lastSeen = [p.lastPaidWeek || '', String(p.removedAt || '').slice(0, 10)].sort().pop();
+    });
+    list.sort((a, b) => (b.lastSeen || '').localeCompare(a.lastSeen || '') || a.name.localeCompare(b.name));
+    res.json({ former: list });
+  } catch (err) { console.error('Former employees load failed:', err.message); res.status(500).json({ error: 'Could not load.' }); }
+});
+app.post('/api/admin/roster/reactivate', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const name = String((req.body || {}).name || '').trim(), driver = !!(req.body || {}).driver;
+    if (!name) return res.status(400).json({ error: 'Which employee?' });
+    const k = nameCoreKey(name);
+    const removed = JSON.parse(await redis.get(ROSTER_REMOVED_KEY) || '{}');
+    if (removed[k]) { delete removed[k]; await redis.set(ROSTER_REMOVED_KEY, JSON.stringify(removed)); }
+    const weeks = JSON.parse(await redis.get('labor-weeks') || '[]');
+    const sorted = weeks.slice().sort((a, b) => (b.weekStart || '').localeCompare(a.weekStart || ''));
+    const onPayroll = sorted.slice(0, 2).some(w => (w.employees || []).some(e => nameCoreKey(e.name) === k));
+    let signIn = onPayroll ? 'payroll' : 'none';
+    if (!onPayroll) {
+      const manual = JSON.parse(await redis.get('roster-manual-additions') || '[]');
+      if (!manual.some(n => nameCoreKey(n) === k)) { manual.push(name); await redis.set('roster-manual-additions', JSON.stringify(manual)); }
+      // Their last-4 from their most recent payroll week (never sent back).
+      let last4 = '';
+      for (const w of sorted) { const e = (w.employees || []).find(x => nameCoreKey(x.name) === k && /^\d{4}$/.test(x.ssnLast4 || '')); if (e) { last4 = e.ssnLast4; break; } }
+      if (last4) {
+        const ssn = JSON.parse(await redis.get(MANUAL_SSN_KEY) || '{}');
+        const taken = Object.entries(ssn).some(([n, v]) => v === last4 && nameCoreKey(n) !== k);
+        if (!taken) { Object.keys(ssn).forEach(n => { if (nameCoreKey(n) === k) delete ssn[n]; }); ssn[name] = last4; await redis.set(MANUAL_SSN_KEY, JSON.stringify(ssn)); signIn = 'carried'; }
+      }
+    }
+    const drivers = JSON.parse(await redis.get('compliance-drivers') || '[]');
+    const rec = drivers.find(d => nameCoreKey(d.employeeName) === k);
+    if (driver) { if (rec) rec.active = true; else drivers.push({ employeeName: name, physicalExpiration: '', active: true }); }
+    else if (rec) rec.active = false;
+    if (driver || rec) await redis.set('compliance-drivers', JSON.stringify(drivers));
+    await rebuildDriverAuthLookup();
+    const docs = (await Promise.all(DRIVER_DOC_KINDS.map(t => redis.exists(driverDocStoreKey(rec ? rec.employeeName : name, t))))).map((x, i) => x ? DRIVER_DOC_KINDS[i] : null).filter(Boolean);
+    console.log(`[roster] ${name} reactivated by ${req.userEmail || ''}${driver ? ' as a driver' : ''} (sign-in: ${signIn})`);
+    res.json({ ok: true, signIn, driver, docs, physicalExpiration: rec ? rec.physicalExpiration || '' : '' });
+  } catch (err) { console.error('Reactivate failed:', err.message); res.status(500).json({ error: 'Could not reactivate.' }); }
 });
 // ---- Injury reports: the employee reviews, adds a statement and signs in the HUNK Portal ----
 // The office sends a report (pushedAt); until the employee signs, the portal
