@@ -13062,6 +13062,70 @@ window.openEmailDraft = function(o){
       });
       return `<svg width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="Survey results pie chart">${parts}</svg>`;
     }
+    // ---- Survey report: a clean summary to read, print or paste into an email ----
+    let ttSentById = {};
+    const ttNiceName = n => { const [last, rest] = String(n || '').split(','); return rest ? `${rest.trim()} ${last.trim()}` : String(n || '').trim(); };
+    function surveyReport(e){
+      const r = e.results, su = e.survey.type === 'signup', sentOn = new Date(e.at).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      const asOf = new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const th = 'text-align:left; padding:7px 10px; border-bottom:2px solid #00843D; font-size:13px; color:#333;';
+      const td = 'padding:7px 10px; border-bottom:1px solid #ddd; font-size:14px; vertical-align:top;';
+      const waiting = (r.waiting || []).map(ttNiceName);
+      let html = `<div style="font-family:Arial, Helvetica, sans-serif; color:#222; max-width:720px;">
+        <h2 style="margin:0 0 4px; font-size:20px; color:#00843D;">${su ? 'Sign-up' : 'Survey'} Results</h2>
+        <div style="font-size:15px; margin:0 0 6px;"><strong>${esc(e.message)}</strong></div>
+        <div style="font-size:13px; color:#555; margin:0 0 14px;">Sent ${esc(sentOn)} to ${r.sentTo} ${r.sentTo === 1 ? 'person' : 'people'} · results as of ${esc(asOf)}${r.closed ? ' · closed' : ''}</div>`;
+      let text = `${su ? 'SIGN-UP' : 'SURVEY'} RESULTS\n${e.message}\nSent ${sentOn} to ${r.sentTo} · results as of ${asOf}${r.closed ? ' · closed' : ''}\n\n`;
+      if(su){
+        const taken = r.counts.filter(c => c.count), open = r.counts.filter(c => !c.count), noteH = (h => h ? h.charAt(0).toUpperCase() + h.slice(1) : '')(String(r.noteLabel || '').replace(/^(please\s+)?(write|type|list|enter|put|add|tell us)\s+(in\s+|down\s+)?(the\s+)?/i, '').replace(/[.:]+$/, '').trim());
+        html += `<div style="font-size:14px; margin:0 0 10px;"><strong>${taken.length} of ${r.counts.length}</strong> taken · <strong>${open.length}</strong> still open · <strong>${r.answered}</strong> of ${r.sentTo} signed up</div>
+          <table style="border-collapse:collapse; width:100%; margin:0 0 14px;"><thead><tr><th style="${th}">Choice</th><th style="${th}">Signed up</th>${noteH ? `<th style="${th}">${esc(noteH)}</th>` : ''}</tr></thead><tbody>
+          ${r.counts.map(c => { const n = c.names[0]; return `<tr><td style="${td} white-space:nowrap;"><strong>${esc(c.label)}</strong></td><td style="${td}">${n ? esc(ttNiceName(n.name)) : '<span style="color:#00843D;">Open</span>'}</td>${noteH ? `<td style="${td}">${n ? esc(n.note || '—') : ''}</td>` : ''}</tr>`; }).join('')}
+          </tbody></table>`;
+        text += `${taken.length} of ${r.counts.length} taken · ${open.length} still open\n\n` + r.counts.map(c => { const n = c.names[0]; return `${c.label}: ${n ? ttNiceName(n.name) + (n.note ? ` — ${n.note}` : '') : 'OPEN'}`; }).join('\n') + '\n';
+        if(open.length){ html += `<div style="font-size:14px; margin:0 0 8px;"><strong>Still open:</strong> ${open.map(c => esc(c.label)).join(', ')}</div>`; text += `\nStill open: ${open.map(c => c.label).join(', ')}\n`; }
+      } else {
+        const tot = r.counts.reduce((a, c) => a + c.count, 0);
+        html += `<div style="font-size:14px; margin:0 0 10px;"><strong>${r.answered}</strong> of ${r.sentTo} answered${r.anonymous ? ' · anonymous (totals only)' : ''}</div>
+          <table style="border-collapse:collapse; width:100%; margin:0 0 14px;"><thead><tr><th style="${th}">Answer</th><th style="${th} text-align:right;">Votes</th><th style="${th} text-align:right;">%</th>${r.anonymous ? '' : `<th style="${th}">Who</th>`}</tr></thead><tbody>
+          ${r.counts.map(c => `<tr><td style="${td}"><strong>${esc(c.label)}</strong></td><td style="${td} text-align:right;">${c.count}</td><td style="${td} text-align:right;">${tot ? Math.round(c.count * 100 / tot) : 0}%</td>${r.anonymous ? '' : `<td style="${td}">${c.names.map(n => esc(ttNiceName(n.name))).join(', ') || '—'}</td>`}</tr>`).join('')}
+          </tbody></table>`;
+        text += `${r.answered} of ${r.sentTo} answered${r.anonymous ? ' (anonymous)' : ''}\n\n` + r.counts.map(c => `${c.label}: ${c.count} (${tot ? Math.round(c.count * 100 / tot) : 0}%)${!r.anonymous && c.names.length ? ' — ' + c.names.map(n => ttNiceName(n.name)).join(', ') : ''}`).join('\n') + '\n';
+      }
+      if(!r.anonymous && waiting.length){ html += `<div style="font-size:14px; margin:0 0 8px;"><strong>${su ? 'Haven’t signed up' : 'No answer yet'}:</strong> ${waiting.map(esc).join(', ')}</div>`; text += `\n${su ? 'Haven’t signed up' : 'No answer yet'}: ${waiting.join(', ')}\n`; }
+      html += '</div>';
+      return { html, text };
+    }
+    function openSurveyReport(e){
+      const rep = surveyReport(e);
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.55); display:flex; align-items:flex-start; justify-content:center; padding:30px 16px; overflow-y:auto;';
+      ov.innerHTML = `<div style="background:#fff; border-radius:12px; max-width:780px; width:100%; padding:18px 20px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 14px; padding-bottom:12px; border-bottom:1px solid var(--line);">
+          <button type="button" id="ttrCopy" style="background:var(--brand-green); color:#fff; border:none; border-radius:8px; padding:8px 14px; font-weight:700; cursor:pointer;">📋 Copy for email</button>
+          <button type="button" id="ttrText" style="background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer;">Copy as plain text</button>
+          <button type="button" id="ttrPrint" style="background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer;">Print</button>
+          <span id="ttrMsg" style="font-size:13px; color:var(--brand-green-dark, #00612C); font-weight:700;"></span>
+          <button type="button" id="ttrClose" style="margin-left:auto; background:none; border:none; font-size:22px; cursor:pointer; color:var(--muted);" aria-label="Close">×</button></div>
+        <iframe id="ttrFrame" title="Report preview" style="width:100%; border:none; min-height:200px;"></iframe></div>`;
+      document.body.appendChild(ov);
+      // Shown in a frame so the preview looks exactly like what gets pasted
+      // (the dashboard's own table styles don't leak in).
+      const fr = ov.querySelector('#ttrFrame'), fd = fr.contentDocument;
+      fd.open(); fd.write(`<!DOCTYPE html><html><body style="margin:0;">${rep.html}</body></html>`); fd.close();
+      const fit = () => { fr.style.height = (fd.body.scrollHeight + 8) + 'px'; }; fit(); setTimeout(fit, 50);
+      const msg = t => { ov.querySelector('#ttrMsg').textContent = t; setTimeout(() => { const m = ov.querySelector('#ttrMsg'); if(m) m.textContent = ''; }, 3000); };
+      ov.querySelector('#ttrClose').onclick = () => ov.remove();
+      ov.addEventListener('click', ev => { if(ev.target === ov) ov.remove(); });
+      ov.querySelector('#ttrCopy').onclick = async () => {
+        try{ await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([rep.html], { type: 'text/html' }), 'text/plain': new Blob([rep.text], { type: 'text/plain' }) })]); msg('Copied — paste it into your email.'); }
+        catch(err){ // older browsers: select the report and copy it
+          const range = fd.createRange(); range.selectNodeContents(fd.body); const sel = fr.contentWindow.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+          try{ fd.execCommand('copy'); msg('Copied — paste it into your email.'); }catch(e2){ msg('Select the report and press Ctrl+C.'); } sel.removeAllRanges(); }
+      };
+      ov.querySelector('#ttrText').onclick = async () => { try{ await navigator.clipboard.writeText(rep.text); msg('Copied as plain text.'); }catch(err){ msg('Could not copy — select the text and press Ctrl+C.'); } };
+      ov.querySelector('#ttrPrint').onclick = () => { const w = window.open('', '_blank'); if(!w) return msg('Allow pop-ups to print.'); w.document.write(`<!DOCTYPE html><html><head><title>Survey results</title></head><body style="margin:30px;">${rep.html}</body></html>`); w.document.close(); w.focus(); w.print(); };
+    }
     // Sign-up results: every choice with who took it (and their note), or Open.
     function signupResults(e){
       const r = e.results;
@@ -13072,7 +13136,7 @@ window.openEmailDraft = function(o){
           <td style="padding:6px 0; vertical-align:top; text-align:right;">${n ? `<button type="button" class="tt-suRelease" data-id="${esc(e.id)}" data-k="${esc(c.key)}" data-name="${esc(n.name)}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:11.5px; cursor:pointer;">Free up</button>` : ''}</td></tr>`; }).join('');
       return `<div class="tt-results" style="margin:8px 0 12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div style="font-size:12px; font-weight:800; letter-spacing:.04em; color:var(--muted); text-transform:uppercase;">Sign-ups \u00b7 ${r.counts.length - r.open} of ${r.counts.length} taken${r.closed ? ' \u00b7 closed' : ''}</div>
-          <button type="button" class="tt-svClose" data-id="${esc(e.id)}" data-closed="${r.closed ? 1 : 0}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">${r.closed ? 'Reopen sign-up' : 'Close sign-up'}</button></div>
+          <span style="display:flex; gap:6px;"><button type="button" class="tt-report" data-id="${esc(e.id)}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">\ud83d\udccb Report</button><button type="button" class="tt-svClose" data-id="${esc(e.id)}" data-closed="${r.closed ? 1 : 0}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">${r.closed ? 'Reopen sign-up' : 'Close sign-up'}</button></span></div>
         ${r.noteLabel ? `<div class="form-note" style="margin:2px 0 0;">Text box: ${esc(r.noteLabel)}</div>` : ''}
         <table style="width:100%; border-collapse:collapse; font-size:13.5px; margin-top:6px;"><tbody>${rows}</tbody></table>
         ${(r.waiting || []).length ? `<div style="font-size:12.5px; margin-top:6px;"><span style="color:var(--muted);">Haven\u2019t signed up:</span> ${r.waiting.map(esc).join(' \u00b7 ')}</div>` : ''}
@@ -13088,7 +13152,7 @@ window.openEmailDraft = function(o){
           <td style="padding:5px 0 5px 8px; vertical-align:top; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;"><strong>${c.count}</strong> <span style="color:var(--muted);">${pct}%</span></td></tr>`; }).join('');
       return `<div class="tt-results" style="margin:8px 0 12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div style="font-size:12px; font-weight:800; letter-spacing:.04em; color:var(--muted); text-transform:uppercase;">Results \u00b7 ${r.answered} of ${r.sentTo} answered${r.anonymous ? ' \u00b7 anonymous' : ''}${r.closed ? ' \u00b7 closed' : ''}</div>
-          <button type="button" class="tt-svClose" data-id="${esc(e.id)}" data-closed="${r.closed ? 1 : 0}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">${r.closed ? 'Reopen survey' : 'Close survey'}</button></div>
+          <span style="display:flex; gap:6px;"><button type="button" class="tt-report" data-id="${esc(e.id)}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">\ud83d\udccb Report</button><button type="button" class="tt-svClose" data-id="${esc(e.id)}" data-closed="${r.closed ? 1 : 0}" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">${r.closed ? 'Reopen survey' : 'Close survey'}</button></span></div>
         <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; margin-top:6px;">${surveyPie(e)}
           <table style="flex:1; min-width:260px; border-collapse:collapse; font-size:13.5px;"><tbody>${rows}</tbody></table></div>
         ${!r.anonymous && (r.waiting || []).length ? `<div style="font-size:12.5px; margin-top:6px;"><span style="color:var(--muted);">No answer yet:</span> ${r.waiting.map(esc).join(' \u00b7 ')}</div>` : ''}
@@ -13128,6 +13192,7 @@ window.openEmailDraft = function(o){
         $('tt_unread').textContent = md.unread ? `(${md.unread} new)` : '';
         // Each reply belongs to the latest message sent to that person before it arrived.
         const sent = (md.sent || []).slice().sort((x, y) => String(y.at).localeCompare(String(x.at)));
+        ttSentById = Object.fromEntries(sent.map(x => [x.id, x]));
         const byEntry = new Map(sent.map(e => [e, []])), other = [];
         (md.inbox || []).forEach(m => {
           const mine = m.threadId ? sent.find(e => e.id === m.threadId) : sent.find(e => String(e.at) <= String(m.at) && (e.recipients || []).some(r => r.phone && r.phone === m.from));
@@ -13151,6 +13216,7 @@ window.openEmailDraft = function(o){
               ${reps.length ? reps.map(replyRow).join('') : '<div class="form-note" style="margin:2px 0 0;">No replies.</div>'}
             </div></details>`;
         }).join('') : '<p class="form-note" style="margin:0;">Nothing sent yet.</p>';
+        $('tt_sent').querySelectorAll('.tt-report').forEach(b => b.onclick = () => { const x = ttSentById[b.dataset.id]; if(x && x.results) openSurveyReport(x); });
         $('tt_sent').querySelectorAll('.tt-suRelease').forEach(b => b.onclick = async () => {
           if(!confirm(`Free up ${b.dataset.k} so someone else can take it? ${b.dataset.name} will lose it.`)) return;
           b.disabled = true;
