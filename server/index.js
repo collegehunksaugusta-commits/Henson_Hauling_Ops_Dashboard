@@ -3684,6 +3684,7 @@ const SAFETY_REVIEWS_KEY = 'driving-safety-reviews';
 // Not about how the truck was driven -- never counted.
 const SAFETY_NOT_DRIVING = new Set(['manual_event', 'road_facing_cam_obstruction', 'driver_facing_cam_obstruction', 'forward_parking', 'unsafe_parking']);
 const SAFETY_LABELS = { hard_accel: 'Hard acceleration', hard_brake: 'Hard braking', hard_corner: 'Hard cornering', crash: 'Crash', seat_belt_violation: 'No seat belt', tailgating: 'Tailgating', cell_phone: 'Phone use', stop_sign_violation: 'Ran a stop sign', distraction: 'Distracted', unsafe_lane_change: 'Unsafe lane change', drowsiness: 'Drowsy', forward_collision_warning: 'Collision warning', near_miss: 'Near miss', driver_fatigue: 'Fatigue', driver_microsleep: 'Microsleep', yawning: 'Yawning', driver_eating: 'Eating', smoking: 'Smoking', individual_lane_swerving: 'Lane swerving', aggregated_lane_swerving: 'Lane swerving', speeding: 'Speeding' };
+const MOTIVE_DISMISSED = new Set(['dismissed', 'uncoachable', 'not_coachable', 'invalid', 'auto_dismissed']);
 const kphToMph = v => (v == null || v === '' || isNaN(Number(v))) ? null : Math.round(Number(v) / 1.609344);
 const unwrapMotive = x => (x && typeof x === 'object' && Object.keys(x).length === 1 && typeof x[Object.keys(x)[0]] === 'object' && !Array.isArray(x[Object.keys(x)[0]])) ? x[Object.keys(x)[0]] : x;
 function storeCameraMedia(cm) {
@@ -3747,7 +3748,8 @@ async function syncMotiveSafetyEvents(days) {
         const v = unwrapMotive(e.vehicle) || {};
         put({ id: 'p' + e.id, source: 'motive', type: String(e.type || ''), at: e.start_time, endAt: e.end_time || null,
           vehicleId: v.id != null ? String(v.id) : null, vehicleNumber: v.number || '', vin: v.vin || '',
-          maxSpeedMph: e.max_speed != null ? Math.round(Number(e.max_speed)) : null, severity: e.severity || null,
+          // Motive gives event speeds in km/h (even with X-Metric-Units: false).
+          maxSpeedMph: kphToMph(e.max_speed), severity: e.severity || null, aggregated: !!e.aggregated,
           location: e.location || '', lat: e.lat || null, lon: e.lon || null,
           mediaUrl: findMediaUrl(e.camera_media || e.media || null, 0), coachingStatus: e.coaching_status || null,
           // Dashcam clip: Motive's video links expire, so only what's needed
@@ -3763,7 +3765,7 @@ async function syncMotiveSafetyEvents(days) {
         put({ id: 's' + e.id, source: 'motive', type: 'speeding', at: e.start_time, endAt: e.end_time || null,
           vehicleId: v.id != null ? String(v.id) : null, vehicleNumber: v.number || '', vin: '',
           maxSpeedMph: kphToMph(e.max_vehicle_speed), overMph: kphToMph(e.max_over_speed_in_kph), postedMph: kphToMph(e.max_posted_speed_limit_in_kph),
-          durationSec: e.duration != null ? Number(e.duration) : null, severity: e.severity || null, motiveStatus: e.status || null,
+          durationSec: e.duration != null ? Number(e.duration) : null, severity: e.severity || null, motiveStatus: e.status || null, coachingStatus: e.coaching_status || null,
           location: '', lat: e.start_lat || null, lon: e.start_lon || null, mediaUrl: null });
       });
     } catch (err) { errors.push(err.message); }
@@ -3783,6 +3785,15 @@ async function syncMotiveSafetyEvents(days) {
     await redis.set(SAFETY_EVENTS_KEY, JSON.stringify(store));
     console.log(`[driving-safety] synced ${start}..${end}: ${added} new, ${Object.keys(store.events).length} on file${errors.length ? ' -- errors: ' + store.lastError : ''}`);
     if (newIds.length) alertNewSafetyEvents(newIds).catch(err => console.error('Motive event alert failed:', err.message));
+    // Breakdown of the last few days (on the longer syncs), to compare
+    // against Motive's Safety page.
+    if ((days || 7) >= 7) {
+      const recent = easternDateFromMs(Date.now() - 4 * 864e5);
+      const byDay = {};
+      Object.values(store.events).forEach(e => { const d = easternDateFromMs(Date.parse(e.at)); if (d >= recent) (byDay[d] = byDay[d] || []).push(e); });
+      Object.keys(byDay).sort().forEach(d => console.log(`[driving-safety] ${d}: ${byDay[d].length} events -- ` + byDay[d].sort((a, b) => String(a.at).localeCompare(String(b.at)))
+        .map(e => `${e.id} ${e.type}${e.aggregated ? '(agg)' : ''} ${new Date(e.at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} veh ${e.vehicleNumber || e.vehicleId || '?'} coach=${e.coachingStatus || '-'} status=${e.motiveStatus || '-'}${e.type === 'speeding' ? ` over=${e.overMph}` : ''} max=${e.maxSpeedMph}`).join(' | ')));
+    }
     return { added, total: Object.keys(store.events).length, error: store.lastError };
   } finally { safetySyncRunning = false; }
 }
@@ -3856,9 +3867,13 @@ function attributeSafetyEvents(store, trucks, ptiRecords, switches, reviews, set
     // a call counts neither way. (Older 'void' = Pass, 'ok' = Fail.)
     let eligible = !SAFETY_NOT_DRIVING.has(ev.type);
     if (ev.type === 'speeding') eligible = ev.overMph != null && ev.overMph >= threshold && ev.motiveStatus !== 'invalid';
+    // Dismissed, not coachable or invalid in Motive: Motive's own Safety page
+    // leaves these out, so they don't need a review here either.
+    const motiveDismissed = MOTIVE_DISMISSED.has(String(ev.coachingStatus || '').toLowerCase()) || MOTIVE_DISMISSED.has(String(ev.motiveStatus || '').toLowerCase());
+    if (motiveDismissed) eligible = false;
     const outcome = !rv ? null : rv.outcome || (rv.status === 'void' ? 'pass' : rv.status === 'ok' ? 'fail' : null);
     const counts = eligible && outcome === 'fail';
-    return Object.assign({}, ev, { date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, eligible, outcome, pending: eligible && !outcome, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
+    return Object.assign({}, ev, { motiveDismissed, date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, eligible, outcome, pending: eligible && !outcome, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
   }).filter(e => !startDate || e.date >= startDate).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 // Days each person drove (Pre-Trip or switch), for the score's denominator.

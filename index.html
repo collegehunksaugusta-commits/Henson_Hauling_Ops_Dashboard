@@ -38444,7 +38444,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       const detail = e.type === 'speeding' ? `${e.maxSpeedMph != null ? e.maxSpeedMph + ' mph' : ''}${e.postedMph != null ? ' in a ' + e.postedMph : ''}${e.overMph != null ? ` (${e.overMph} over)` : ''}${e.durationSec ? ` for ${Math.round(e.durationSec)}s` : ''}` : (e.maxSpeedMph != null ? `at ${e.maxSpeedMph} mph` : '');
       const voided = e.outcome === 'pass';
       const pill = (bg, fg, txt) => `<span style="background:${bg}; color:${fg}; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;">${txt}</span>`;
-      const badge = !e.eligible ? '<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11.5px;">Doesn\u2019t count</span>'
+      const badge = !e.eligible ? `<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11.5px;">${e.motiveDismissed ? 'Dismissed in Motive' : 'Doesn\u2019t count'}</span>`
         : e.outcome === 'pass' ? pill('#E6F4EA', '#00612C', 'Pass')
         : e.outcome === 'fail' ? pill('#FCDCD6', '#B3261E', 'Fail')
         : (!e.driver ? '<span style="background:#fdecea; color:#b3261e; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">No driver found</span> ' : '') + '<span style="background:#b3261e; color:#fff; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:800;">New</span>';
