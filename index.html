@@ -35633,7 +35633,13 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     const money = n => '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     (rec.items || []).filter(it => !it.removedByOffice).forEach(it => {
       let how;
-      if(!it.covered) how = 'Not covered' + (it.preExistingOverlap && it.preExistingOverlap !== 'none' ? ' \u2014 this damage was documented before the move.' : (it.exclusionConcern && it.exclusionConcern !== 'none' ? ` \u2014 ${it.exclusionConcern}.` : '.'));
+      // Only say "documented before the move" when the crew's pre-existing
+      // photos actually showed it (the AI's note starts "same damage" or
+      // "partial"); "None -- no photos of this" and the like don't count.
+      const said = v => String(v || '').trim();
+      const preExisting = /^(same|partial)\b/i.test(said(it.preExistingOverlap));
+      const exclusion = said(it.exclusionConcern) && !/^(none|no|n\/a)\b/i.test(said(it.exclusionConcern)) ? said(it.exclusionConcern).replace(/[.\s]+$/, '') : '';
+      if(!it.covered) how = 'Not covered' + (preExisting ? ' \u2014 this damage was documented before the move.' : exclusion ? ` \u2014 ${exclusion}.` : '.');
       else if(rec.option === '1') how = `${Math.round(it.estimatedWeightLbs)} lbs \u00d7 $0.60 = ${money(it.releasedValueCap)}` + (it.releasedValueAmount < it.releasedValueCap ? `; limited to the ${it.repairOrReplace} cost of ${money(it.releasedValueAmount)}` : '') + `. Item settlement: ${money(it.releasedValueAmount)}`;
       else how = `${it.repairOrReplace === 'replace' ? 'Replacement value' : 'Repair cost'}: ${money(it.estimatedRepairOrReplaceCost)}`;
       line(`\u2022 ${it.article} \u2014 ${it.damage}`, 10.5, true);
