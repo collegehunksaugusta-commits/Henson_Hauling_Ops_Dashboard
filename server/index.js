@@ -3630,6 +3630,40 @@ app.post('/api/driver/moving/:jobNumber/photos', requireDriverOrTaskWingman(['mo
     res.status(500).json({ error: 'Could not save those photos.' });
   }
 });
+// The office deletes a crew moving photo (a duplicate, a mistake) or moves it
+// to the other section (Pre-Existing <-> Crew-Caused). Updates the job's
+// moving report -- what the AI recommendation reads -- and the copy kept on
+// any damage claim for the job.
+app.post('/api/admin/moving-photos/edit', requireAuth, async (req, res) => {
+  try {
+    const { jobNumber, key, action } = req.body || {};
+    if (!['delete', 'move'].includes(action)) return res.status(400).json({ error: 'Unknown action.' });
+    const reports = JSON.parse(await redis.get(MOVING_DAMAGE_REPORTS_KEY) || '[]');
+    const report = reports.find(r => String(r.jobNumber) === String(jobNumber));
+    if (!report) return res.status(404).json({ error: 'No crew photos on file for that job.' });
+    const inPre = (report.preExistingPhotoKeys || []).includes(key), inCaused = (report.causedPhotoKeys || []).includes(key);
+    if (!inPre && !inCaused) return res.status(404).json({ error: 'That photo isn’t on this job any more — refresh and try again.' });
+    const now = new Date().toISOString();
+    report.preExistingPhotoKeys = (report.preExistingPhotoKeys || []).filter(k => k !== key);
+    report.causedPhotoKeys = (report.causedPhotoKeys || []).filter(k => k !== key);
+    if (action === 'move') {
+      if (inPre) { report.causedPhotoKeys.push(key); report.causedSubmittedAt = report.causedSubmittedAt || now; }
+      else { report.preExistingPhotoKeys.push(key); report.preExistingSubmittedAt = report.preExistingSubmittedAt || now; }
+    }
+    report.photoEdits = (report.photoEdits || []).concat([{ key, action, from: inPre ? 'preexisting' : 'caused', by: req.userEmail || '', at: now }]).slice(-50);
+    report.updatedAt = now;
+    await redis.set(MOVING_DAMAGE_REPORTS_KEY, JSON.stringify(reports));
+    const claims = JSON.parse(await redis.get('damage-claims') || '[]');
+    let claimsChanged = false;
+    claims.filter(c => String(c.jobNumber) === String(jobNumber)).forEach(c => {
+      c.crewPreExistingPhotoKeys = report.preExistingPhotoKeys.slice(); c.crewCausedPhotoKeys = report.causedPhotoKeys.slice(); claimsChanged = true;
+    });
+    if (claimsChanged) await redis.set('damage-claims', JSON.stringify(claims));
+    if (action === 'delete') await redis.del(key);
+    console.log(`[moving] job ${jobNumber}: ${req.userEmail || ''} ${action === 'delete' ? 'deleted' : 'moved'} a ${inPre ? 'pre-existing' : 'crew-caused'} photo`);
+    res.json({ ok: true, preExistingPhotoKeys: report.preExistingPhotoKeys, causedPhotoKeys: report.causedPhotoKeys });
+  } catch (err) { console.error('Moving photo edit failed:', err.message); res.status(500).json({ error: 'Could not save.' }); }
+});
 // from the same admin-side records Captain Metrics uses, and returns only
 // the aggregated results -- drivers never get raw access to
 // compliance-pretrip-inspections, paperwork-job-archive, or paperwork-uploads

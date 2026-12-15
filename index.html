@@ -36432,20 +36432,54 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     }));
   }
 
+  // ---- Crew moving photos: Delete / Move to the other section ----
+  function crewPhotoTile(src, key, where, size){
+    const b = 'background:#fff; border:1px solid #ccc; border-radius:5px; font-size:11px; padding:2px 6px; cursor:pointer; line-height:1.3; font-family:inherit;';
+    return `<div class="crew-photo-tile" data-key="${mvEsc(key)}" data-where="${where}" style="width:${size}px;">
+      <img class="dc-photo-thumb" src="${src}" style="width:${size}px; height:${size}px; object-fit:cover; border-radius:6px; border:1px solid var(--line); cursor:zoom-in; display:block;">
+      <div style="display:flex; gap:4px; margin-top:4px; justify-content:space-between;">
+        <button type="button" class="crew-photo-move" title="Move to ${where === 'pre' ? 'Crew-Caused Damage' : 'Pre-Existing Damage'}" style="${b}">⇄ ${where === 'pre' ? 'Caused' : 'Pre-exist.'}</button>
+        <button type="button" class="crew-photo-del" title="Delete this photo" style="${b} color:#b3261e;">🗑</button>
+      </div></div>`;
+  }
+  function wireCrewPhotoTiles(root, jobNumber, after){
+    root.querySelectorAll('.crew-photo-tile').forEach(tile => {
+      const go = async (action, btn) => {
+        const pre = tile.dataset.where === 'pre', where = pre ? 'Pre-Existing Damage' : 'Crew-Caused Damage', other = pre ? 'Crew-Caused Damage' : 'Pre-Existing Damage';
+        if(!confirm(action === 'delete' ? `Delete this photo from ${where}? This can’t be undone.` : `Move this photo from ${where} to ${other}?`)) return;
+        btn.disabled = true;
+        try{
+          const r = await fetch(`${API_BASE}/api/admin/moving-photos/edit`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ jobNumber, key: tile.dataset.key, action }) });
+          if(handleAuthFailure(r)) return;
+          const d = await r.json().catch(() => ({}));
+          if(!r.ok) throw new Error(d.error || 'Could not save.');
+          const rep = (movingReports || []).find(x => String(x.jobNumber) === String(jobNumber));
+          if(rep){ rep.preExistingPhotoKeys = d.preExistingPhotoKeys; rep.causedPhotoKeys = d.causedPhotoKeys; if(action === 'move'){ const now = new Date().toISOString(); if(pre) rep.causedSubmittedAt = rep.causedSubmittedAt || now; else rep.preExistingSubmittedAt = rep.preExistingSubmittedAt || now; } }
+          try{ renderMovingReports(); }catch(e){}
+          await after(d);
+        }catch(err){ alert(err.message); btn.disabled = false; }
+      };
+      tile.querySelector('.crew-photo-del').addEventListener('click', e => { e.stopPropagation(); go('delete', e.currentTarget); });
+      tile.querySelector('.crew-photo-move').addEventListener('click', e => { e.stopPropagation(); go('move', e.currentTarget); });
+    });
+  }
+  window.crewPhotoTile = crewPhotoTile; window.wireCrewPhotoTiles = wireCrewPhotoTiles;
+
   async function viewMovingDetail(jobNumber){
     const report = movingReports.find(r => r.jobNumber === jobNumber);
     if(!report) return;
     window.showContentModal('<p style="color:#666;">Loading...</p>');
 
-    async function loadPhotos(keys){
+    const uriKey = new Map();
+    async function loadPhotos(keys, where){
       const uris = [];
       for(const key of (keys || [])){
-        try{ const uri = await window.dashboardApi.get(key, null); if(uri) uris.push(uri); }catch(err){ console.error(err); }
+        try{ const uri = await window.dashboardApi.get(key, null); if(uri){ uriKey.set(uris.length + ':' + where, key); uris.push(uri); } }catch(err){ console.error(err); }
       }
       return uris;
     }
-    const preExistingPhotos = await loadPhotos(report.preExistingPhotoKeys);
-    const causedPhotos = await loadPhotos(report.causedPhotoKeys);
+    const preExistingPhotos = await loadPhotos(report.preExistingPhotoKeys, 'pre');
+    const causedPhotos = await loadPhotos(report.causedPhotoKeys, 'caused');
     const totalPhotoCount = preExistingPhotos.length + causedPhotos.length;
 
     async function doDownloadAllMovingPhotos(){
@@ -36476,7 +36510,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       }
     }
 
-    function categoryHtml(title, notes, submittedAt, photos){
+    function categoryHtml(title, notes, submittedAt, photos, where){
       if(!submittedAt) return '';
       return `
         <h3 style="margin:22px 0 6px;">${title}</h3>
@@ -36485,8 +36519,8 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
           <span style="font-size:12px; color:#999;">Submitted ${mvEsc(new Date(submittedAt).toLocaleString())}</span>
         </p>
         ${photos.length > 0
-          ? `<div style="display:flex; gap:8px; flex-wrap:wrap;">${photos.map(p => `<img src="${p}" onclick="window.showPhotoModal(this.src)" style="width:140px; height:140px; object-fit:cover; border-radius:6px; border:1px solid #ddd; cursor:zoom-in;">`).join('')}</div>`
-          : `<p style="color:#999; font-size:13px; font-style:italic;">Photos were automatically removed after ${MOVING_PHOTO_RETENTION_DAYS} days.</p>`}`;
+          ? `<div style="display:flex; gap:10px; flex-wrap:wrap;">${photos.map((p, i) => crewPhotoTile(p, uriKey.get(i + ':' + where) || '', where, 140)).join('')}</div>`
+          : `<p style="color:#999; font-size:13px; font-style:italic;">${((where === 'pre' ? report.preExistingPhotoKeys : report.causedPhotoKeys) || []).length ? `Photos were automatically removed after ${MOVING_PHOTO_RETENTION_DAYS} days.` : 'No photos in this section.'}</p>`}`;
     }
 
     window.showContentModal(`
@@ -36500,8 +36534,17 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
           <button type="button" id="mv-download-btn" style="background:#00843D; border:none; color:#fff; font-weight:600; padding:10px 18px; border-radius:6px; cursor:pointer; font-size:13.5px;">Download All Photos (${totalPhotoCount})</button>
           <div id="mv-download-status" style="margin-top:8px; font-size:12.5px; color:#666;"></div>
         </div>` : ''}
-        ${categoryHtml('Pre-Existing Damage', report.preExistingNotes, report.preExistingSubmittedAt, preExistingPhotos)}
-        ${categoryHtml('Crew-Caused Damage', report.causedNotes, report.causedSubmittedAt, causedPhotos)}`);
+        <p id="mv-photo-hint" style="font-size:12.5px; color:#666; margin:0;">Use \u21c4 to move a photo the crew put in the wrong section, or \ud83d\uddd1 to delete a duplicate. The AI damage recommendation uses what\u2019s here.</p>
+        ${categoryHtml('Pre-Existing Damage', report.preExistingNotes, report.preExistingSubmittedAt, preExistingPhotos, 'pre')}
+        ${categoryHtml('Crew-Caused Damage', report.causedNotes, report.causedSubmittedAt, causedPhotos, 'caused')}`);
+    const mvRoot = (document.getElementById('mv-photo-hint') || {}).parentElement;
+    if(mvRoot){
+      mvRoot.querySelectorAll('.crew-photo-tile .dc-photo-thumb').forEach(img => img.addEventListener('click', () => window.showPhotoModal(img.src)));
+      wireCrewPhotoTiles(mvRoot, report.jobNumber, async () => {
+        if(window.dcSyncCrewKeys) window.dcSyncCrewKeys(report.jobNumber, report.preExistingPhotoKeys, report.causedPhotoKeys);
+        viewMovingDetail(report.jobNumber);
+      });
+    }
     const downloadBtn = document.getElementById('mv-download-btn');
     if(downloadBtn) downloadBtn.addEventListener('click', doDownloadAllMovingPhotos);
   }
@@ -36776,21 +36819,26 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       if(!claim || !wrap) return;
       if(wrap.style.display === 'flex'){ wrap.style.display = 'none'; return; }
       wrap.style.display = 'flex';
+      await dcRenderCrewPhotos(claim, wrap);
+    }));
+    window.dcSyncCrewKeys = (job, pre, caused) => damageClaims.filter(c => String(c.jobNumber) === String(job)).forEach(c => { c.crewPreExistingPhotoKeys = (pre || []).slice(); c.crewCausedPhotoKeys = (caused || []).slice(); });
+    // Crew photos on a claim, with Delete / Move-to-other-section on each so
+    // the office can clean them up before running the AI recommendation.
+    async function dcRenderCrewPhotos(claim, wrap){
       wrap.innerHTML = '<span class="form-note" style="margin:0;">Loading crew documentation...</span>';
-
-      async function loadCrewSection(keys){
+      async function loadCrewSection(keys, where){
         const imgs = await Promise.all((keys || []).map(async key => {
           try{
             const dataUri = await window.dashboardApi.get(key, null);
-            return dataUri ? `<img class="dc-photo-thumb" src="${dataUri}" style="width:90px; height:90px; object-fit:cover; border-radius:6px; border:1px solid var(--line); cursor:pointer;">` : '';
+            return dataUri ? window.crewPhotoTile(dataUri, key, where, 90) : '';
           }catch(err){ console.error('Crew photo load failed:', err); return ''; }
         }));
         return imgs.filter(Boolean).join('');
       }
 
       const [preImgs, causedImgs] = await Promise.all([
-        loadCrewSection(claim.crewPreExistingPhotoKeys),
-        loadCrewSection(claim.crewCausedPhotoKeys)
+        loadCrewSection(claim.crewPreExistingPhotoKeys, 'pre'),
+        loadCrewSection(claim.crewCausedPhotoKeys, 'caused')
       ]);
 
       let html = '';
@@ -36808,11 +36856,15 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
           <div style="display:flex; flex-wrap:wrap; gap:8px;">${causedImgs || '<span class="form-note" style="margin:0;">Could not load these photos.</span>'}</div>
         </div>`;
       }
-      wrap.innerHTML = html;
+      wrap.innerHTML = html || '<span class="form-note" style="margin:0;">No crew photos left on this job.</span>';
       wrap.querySelectorAll('.dc-photo-thumb').forEach(img => img.addEventListener('click', (ev)=>{
         window.showPhotoModal(ev.currentTarget.src, { title: 'Crew Documentation Photo' });
       }));
-    }));
+      window.wireCrewPhotoTiles(wrap, claim.jobNumber, async res => {
+        damageClaims.filter(c => String(c.jobNumber) === String(claim.jobNumber)).forEach(c => { c.crewPreExistingPhotoKeys = res.preExistingPhotoKeys; c.crewCausedPhotoKeys = res.causedPhotoKeys; });
+        await dcRenderCrewPhotos(claim, wrap);
+      });
+    }
 
     rowsEl.querySelectorAll('.dc-acknowledge').forEach(btn => btn.addEventListener('click', async (e)=>{
       const claim = damageClaims.find(c => c.id === e.currentTarget.dataset.id);
