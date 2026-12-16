@@ -3734,7 +3734,14 @@ function pickMotiveVideos(cm) {
   cm = unwrapMotive(cm) || {};
   const dv = cm.downloadable_videos || {};
   const out = [];
-  const add = (label, ...keys) => { const k = keys.find(x => typeof dv[x] === 'string' && /^https?:/.test(dv[x])); if (k) out.push({ label, url: dv[k] }); };
+  // A link can come as a plain string, a protocol-relative string, or an
+  // object holding the URL ({ url }, { download_url }, ...).
+  const urlOf = v => {
+    if (typeof v === 'string') { const t = v.trim(); return /^https?:\/\//i.test(t) ? t : t.startsWith('//') ? 'https:' + t : null; }
+    if (v && typeof v === 'object') { const d = v.url || v.download_url || v.signed_url || v.href; return d ? urlOf(d) : findMediaUrl(v, 0); }
+    return null;
+  };
+  const add = (label, ...keys) => { for (const x of keys) { const u = urlOf(dv[x]); if (u) { out.push({ label, url: u }); return; } } };
   add('Road + driver', 'dual_facing_enhanced_url', 'dual_facing_plain_url');
   add('Road', 'front_facing_enhanced_url', 'front_facing_plain_url', 'front_facing_enhanced_ai_viz_url');
   add('Driver', 'driver_facing_enhanced_url', 'driver_facing_plain_url');
@@ -3961,7 +3968,7 @@ app.get('/api/admin/driving-safety/:id/video', requireAuth, async (req, res) => 
     if (!hit) return res.json({ videos: [], reason: 'Motive didn\u2019t return this event (' + day + ').' });
     const videos = pickMotiveVideos(hit.camera_media);
     const cm = unwrapMotive(hit.camera_media) || {};
-    if (!videos.length) console.log(`[driving-safety] no video for ${id}: camera_media ${JSON.stringify(cm ? { available: cm.available, cam_positions: cm.cam_positions, keys: Object.keys(cm.downloadable_videos || {}) } : null)}`);
+    if (!videos.length) console.log(`[driving-safety] no video for ${id}: camera_media ${JSON.stringify(cm ? { available: cm.available, cam_positions: cm.cam_positions, keys: Object.keys(cm.downloadable_videos || {}), shapes: Object.fromEntries(Object.entries(cm.downloadable_videos || {}).map(([k, v]) => [k, v == null ? 'null' : typeof v === 'string' ? 'str:' + v.slice(0, 12) : typeof v === 'object' ? 'obj:' + Object.keys(v).join('/') : typeof v])) } : null)}`);
     res.json({ videos, reason: videos.length ? '' : cm.available ? 'Motive has a clip for this event but hasn\u2019t made it downloadable yet \u2014 try again later, or open it in Motive.' : 'No dashcam video was recorded for this event.' });
   } catch (err) {
     console.error('Driving safety video failed:', err.message);
