@@ -72,6 +72,9 @@ const ALLOWED_KEYS = new Set([
   'mail-marketing-list',
   'mail-apartment-outreach',
   'mail-storage-outreach',
+  'mail-realestate-outreach',
+  'mail-propmgmt-outreach',
+  'mail-seniorliving-outreach',
   'mail-neighborhoods',
   'mail-neighborhood-visits',
   'mail-marketing-materials',
@@ -10029,6 +10032,31 @@ function haversineMiles(a, b){
   const h = Math.sin(dLat/2)**2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng/2)**2;
   return R * 2 * Math.asin(Math.sqrt(h));
 }
+
+// Map coordinates for Marketing outreach addresses (Real Estate, Property
+// Management, Senior Living lists) so the Route Planner can order the stops.
+// Same Lob US Verification API used below; up to 50 addresses per call.
+app.post('/api/admin/geocode-addresses', requireAuth, async (req, res) => {
+  const apiKey = process.env.LOB_API_KEY;
+  if (!apiKey) return res.status(500).json({ error: 'Address lookup isn\u2019t set up on the server (LOB_API_KEY is missing).' });
+  const list = Array.isArray((req.body || {}).addresses) ? req.body.addresses.slice(0, 50) : [];
+  try {
+    const out = [];
+    for (const a of list) {
+      const parsed = parseAddressForLob(String(a || ''));
+      if (!parsed) { out.push(null); continue; }
+      try {
+        const r = await fetch('https://api.lob.com/v1/us_verifications', { method: 'POST',
+          headers: { 'Authorization': 'Basic ' + Buffer.from(apiKey + ':').toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ primary_line: parsed.primaryLine, city: parsed.city, state: parsed.state }).toString() });
+        const d = r.ok ? await r.json() : null;
+        const lat = d && d.components ? d.components.latitude : null, lng = d && d.components ? d.components.longitude : null;
+        out.push(typeof lat === 'number' && typeof lng === 'number' ? { lat, lng } : null);
+      } catch (e) { out.push(null); }
+    }
+    res.json({ coords: out });
+  } catch (err) { console.error('Geocode failed:', err.message); res.status(500).json({ error: 'Address lookup failed.' }); }
+});
 
 // Geocodes two addresses via the same Lob US Verification API already used
 // for zip lookup (no new service/key needed), then estimates the distance
