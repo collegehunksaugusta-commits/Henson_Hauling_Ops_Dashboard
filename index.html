@@ -38757,7 +38757,21 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         if(handleAuthFailure(r)) return;
         const d = await r.json().catch(() => ({}));
         if(!r.ok) throw new Error(d.error || 'Could not get the video.');
-        if(!(d.videos || []).length){ box.innerHTML = `<span class="form-note" style="margin:0;">${dsEsc(d.reason || 'No video for this event.')}</span>`; return; }
+        if(!(d.videos || []).length){
+          box.innerHTML = `<span class="form-note" style="margin:0;">${dsEsc(d.reason || 'No video for this event.')}</span>${d.canRecall ? `<div style="margin-top:6px;"><button type="button" class="ds-recall" style="padding:5px 12px; font-size:12.5px; font-weight:700; border-radius:6px; border:1px solid var(--charcoal); background:#fff; color:var(--charcoal); cursor:pointer;">\ud83d\udcf9 Request clip from camera</button> <span class="form-note ds-recallMsg" style="margin:0;"></span></div>` : ''}`;
+          const rb = box.querySelector('.ds-recall');
+          if(rb) rb.addEventListener('click', async () => {
+            const m = box.querySelector('.ds-recallMsg'); rb.disabled = true; m.textContent = 'Requesting\u2026';
+            try{
+              const rr = await fetch(`${API_BASE}/api/admin/driving-safety/${encodeURIComponent(row.dataset.id)}/recall`, { method: 'POST', headers: authHeaders() });
+              if(handleAuthFailure(rr)) return;
+              const x = await rr.json().catch(() => ({}));
+              if(!rr.ok) throw new Error(x.error || 'Could not request the clip.');
+              m.textContent = (x.already ? 'Already requested. ' : 'Requested. ') + 'Motive usually has it ready in a few minutes \u2014 press Watch again then.' + (x.quota && x.quota.remaining != null ? ` (${x.quota.remaining} min of video requests left this month.)` : '');
+            }catch(err){ m.textContent = err.message; m.style.color = '#b3261e'; rb.disabled = false; }
+          });
+          return;
+        }
         const tabs = d.videos.length > 1 ? `<div style="display:flex; gap:6px; margin-bottom:6px;">${d.videos.map((v, i) => `<button type="button" class="ds-vtab" data-i="${i}" style="padding:3px 10px; font-size:12px; border-radius:12px; border:1px solid var(--line); background:${i ? '#fff' : 'var(--charcoal)'}; color:${i ? 'var(--charcoal)' : '#fff'}; cursor:pointer;">${dsEsc(v.label)}</button>`).join('')}</div>` : '';
         box.innerHTML = tabs + `<video controls autoplay playsinline style="width:100%; max-width:640px; border-radius:8px; background:#000;" src="${dsEsc(d.videos[0].url)}"></video>
           <div style="font-size:11.5px; color:var(--muted); margin-top:3px;"><a href="${dsEsc(d.videos[0].url)}" target="_blank" rel="noopener" class="ds-vdl">Open / download</a> \u00b7 the link expires after a while; press Watch again for a fresh one.</div>`;

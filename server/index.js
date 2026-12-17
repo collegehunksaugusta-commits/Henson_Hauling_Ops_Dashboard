@@ -3953,6 +3953,54 @@ app.post('/api/admin/driving-safety/sync', requireAuth, async (req, res) => {
 // Void, reassign, or put back (status 'clear').
 // Fresh dashcam video links for one Motive event. Motive's links expire, so
 // they're fetched when someone presses Watch, not stored.
+// ---- Motive video recall: ask the dashcam for an event's footage ----
+// One minute around the event (Motive's limit for smart dashcams), both
+// cameras. Uses the company's monthly video-recall quota, so it's a button,
+// not automatic. Request ids are kept per event in MOTIVE_RECALLS_KEY.
+const MOTIVE_RECALLS_KEY = 'motive-video-recalls';
+async function motiveRequest(method, path, body) {
+  const apiKey = process.env.MOTIVE_API_KEY;
+  if (!apiKey) throw new Error('MOTIVE_API_KEY is not set.');
+  const r = await fetch('https://api.gomotive.com' + path, { method, headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text().catch(() => '');
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
+  if (!r.ok) {
+    const msg = (data && (data.error_message || data.error || data.message)) || text.slice(0, 200) || ('HTTP ' + r.status);
+    const e = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 200)); e.status = r.status; throw e;
+  }
+  return data;
+}
+app.post('/api/admin/driving-safety/:id/recall', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const id = String(req.params.id || '');
+    const store = JSON.parse(await redis.get(SAFETY_EVENTS_KEY) || '{}');
+    const ev = ((store && store.events) || {})[id];
+    if (!ev) return res.status(404).json({ error: 'Event not found.' });
+    if (!ev.vehicleNumber) return res.status(400).json({ error: 'Motive didn\u2019t say which truck this was, so the clip can\u2019t be requested.' });
+    const recalls = JSON.parse(await redis.get(MOTIVE_RECALLS_KEY) || '{}');
+    if (recalls[id] && recalls[id].id && Date.now() - Date.parse(recalls[id].at) < 6 * 3600e3) return res.json({ ok: true, already: true });
+    const start = new Date(Date.parse(ev.at) - 30e3).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const out = unwrapMotive(await motiveRequest('POST', '/v1/video_recall_requests', { start_time: start, duration: 1, vehicle_number: ev.vehicleNumber, recall_type: 'regular', camera_positions: ['front_facing', 'driver_facing'] }));
+    const rid = out && (out.id || (out.video_recall_request && out.video_recall_request.id));
+    if (!rid) throw new Error('Motive didn\u2019t return a request id.');
+    recalls[id] = { id: rid, at: new Date().toISOString(), by: req.userEmail || '' };
+    await redis.set(MOTIVE_RECALLS_KEY, JSON.stringify(recalls));
+    let quota = null;
+    try {
+      const q = unwrapMotive(await motiveRequest('GET', '/v1/video_recall_requests/quota'));
+      const reg = q && (q.quota_info || q).regular;
+      if (reg) quota = { used: reg.used_minutes, remaining: reg.remaining_minutes };
+    } catch (e) {}
+    console.log(`[driving-safety] video recall ${rid} requested for ${id} (${ev.vehicleNumber} ${start}) by ${req.userEmail || ''}${quota ? ` -- quota ${quota.remaining} min left` : ''}`);
+    res.json({ ok: true, quota });
+  } catch (err) {
+    console.error('Motive video recall failed:', err.status || '', err.message);
+    const why = err.status === 403 || err.status === 401 ? 'Motive refused \u2014 the API key may not have permission for video requests (ask Motive to turn on Video Recall for your API key).'
+      : err.status === 429 ? 'Motive\u2019s request limit was hit \u2014 wait a minute and try again, or the monthly video quota may be used up.'
+      : 'Motive couldn\u2019t request the clip: ' + err.message;
+    res.status(502).json({ error: why });
+  }
+});
 app.get('/api/admin/driving-safety/:id/video', requireAuth, async (req, res) => {
   try {
     const id = String(req.params.id || '');
@@ -3968,8 +4016,29 @@ app.get('/api/admin/driving-safety/:id/video', requireAuth, async (req, res) => 
     if (!hit) return res.json({ videos: [], reason: 'Motive didn\u2019t return this event (' + day + ').' });
     const videos = pickMotiveVideos(hit.camera_media);
     const cm = unwrapMotive(hit.camera_media) || {};
+    // Motive often leaves the event's download links empty. Then use a clip
+    // the office requested from the camera (Motive "video recall"), if any.
+    if (!videos.length) {
+      const recall = JSON.parse(await redis.get(MOTIVE_RECALLS_KEY) || '{}')[id];
+      if (recall && recall.id) {
+        try {
+          const rr = unwrapMotive(await motiveRequest('GET', '/v1/video_recall_requests/' + encodeURIComponent(recall.id)));
+          const cams = Array.isArray(rr && rr.cameras) ? rr.cameras.map(c => unwrapMotive(c)) : [];
+          const label = pos => ({ front_facing: 'Road', driver_facing: 'Driver', front_narrow_facing: 'Road (narrow)' })[pos] || String(pos || 'Camera').replace(/_/g, ' ');
+          const got = cams.filter(c => c && typeof c.download_url === 'string' && /^https?:/.test(c.download_url)).map(c => ({ label: label(c.position), url: c.download_url }));
+          if (got.length) return res.json({ videos: got, recall: { status: 'ready', at: recall.at } });
+          const when = new Date(recall.at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+          const stt = (rr && rr.status) || 'pending';
+          return res.json({ videos: [], recall: { status: stt, at: recall.at },
+            reason: `Clip requested from the camera ${when} \u2014 Motive is still preparing it (status: ${stt}). It usually takes a few minutes once the truck is on and has signal; press Watch again later.` });
+        } catch (e) {
+          return res.json({ videos: [], canRecall: true, reason: 'Couldn\u2019t check the requested clip with Motive (' + String(e.message).slice(0, 120) + '). You can request it again.' });
+        }
+      }
+    }
     if (!videos.length) console.log(`[driving-safety] no video for ${id}: camera_media ${JSON.stringify(cm ? { available: cm.available, cam_positions: cm.cam_positions, keys: Object.keys(cm.downloadable_videos || {}), shapes: Object.fromEntries(Object.entries(cm.downloadable_videos || {}).map(([k, v]) => [k, v == null ? 'null' : typeof v === 'string' ? 'str:' + v.slice(0, 12) : typeof v === 'object' ? 'obj:' + Object.keys(v).join('/') : typeof v])) } : null)}`);
-    res.json({ videos, reason: videos.length ? '' : cm.available ? 'Motive has a clip for this event but hasn\u2019t made it downloadable yet \u2014 try again later, or open it in Motive.' : 'No dashcam video was recorded for this event.' });
+    res.json({ videos, canRecall: !videos.length && !!ev.vehicleNumber,
+      reason: videos.length ? '' : cm.available ? 'Motive recorded this clip but didn\u2019t send a download link with the event. Request the clip from the camera below \u2014 Motive prepares it in a few minutes.' : 'Motive didn\u2019t attach a clip to this event. You can try requesting the footage from the camera below (it only works while the truck\u2019s camera still has it).' });
   } catch (err) {
     console.error('Driving safety video failed:', err.message);
     res.status(502).json({ error: 'Could not get the video from Motive.' });
