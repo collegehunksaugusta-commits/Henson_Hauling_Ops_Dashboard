@@ -4805,7 +4805,27 @@ app.get('/api/admin/wingman-metrics/for-week', requireAuth, async (req, res) => 
     const weekEnd = weekEndDate.toISOString().slice(0, 10);
 
     const scores = computeWingmanScoresForRange(weekStart, weekEnd, ratings, activeDriverKeys);
-    res.json({ weekStart, scores });
+    // Each Wingman's score from the most recent earlier week he was rated
+    // in -- commission uses it when no Captain rated him this week.
+    const latestByKey = {};
+    ratings.forEach(r => {
+      if (!r.wingmanName || !r.date || r.date >= weekStart || !Array.isArray(r.answers) || !r.answers.length) return;
+      const k = nameDedupKey(r.wingmanName);
+      if (activeDriverKeys && activeDriverKeys.has(k)) return;
+      if (!latestByKey[k] || r.date > latestByKey[k]) latestByKey[k] = r.date;
+    });
+    const lastKnown = {};
+    Object.entries(latestByKey).forEach(([k, date]) => {
+      const d = new Date(date.slice(0, 10) + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); // Monday of that week
+      const ws = d.toISOString().slice(0, 10);
+      const we = new Date(d); we.setUTCDate(we.getUTCDate() + 7);
+      const mine = ratings.filter(r => r.wingmanName && nameDedupKey(r.wingmanName) === k);
+      Object.entries(computeWingmanScoresForRange(ws, we.toISOString().slice(0, 10), mine, activeDriverKeys)).forEach(([name, sc]) => {
+        if (sc.overall !== null) lastKnown[name] = { overall: sc.overall, weekStart: ws };
+      });
+    });
+    res.json({ weekStart, scores, lastKnown });
   } catch (err) {
     console.error('Wingman Metrics for-week fetch failed:', err.message);
     res.status(500).json({ error: 'Could not load Wingman Metrics for that week.' });
