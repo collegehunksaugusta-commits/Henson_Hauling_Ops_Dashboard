@@ -9816,24 +9816,33 @@ window.openEmailDraft = function(o){
       <div id="mgrreview_storeBox"></div>
     </div>
     <div class="panel" id="mgrreview_panel_drivingsafety" style="display:none;">
-      <h3>Motive Events</h3>
-      <p class="form-note" style="margin-top:0;">Safety events from Motive (hard braking, speeding, phone use and the rest), put on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. Mark each event Pass (not the driver&rsquo;s fault) or Fail (his fault), or move it to the person who was really driving. Only a Fail counts against the Driving Safety part of the Captain score; an event still waiting on your call doesn&rsquo;t count either way.</p>
-      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 10px;">
-        <button type="button" id="ds_syncBtn" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; font-family:inherit; font-size:13px;">Check Motive Now</button>
-        <span class="form-note" id="ds_syncNote" style="margin:0;"></span>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap;">
+        <h3 style="margin:0;">Motive Events</h3>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <span class="form-note" id="ds_syncNote" style="margin:0;"></span>
+          <button type="button" id="ds_syncBtn" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 12px; cursor:pointer; font-family:inherit; font-size:12.5px;">Check Motive Now</button>
+        </div>
       </div>
-      <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:0 0 12px; font-size:13px;">
-        <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Speeding counts at <input type="number" id="ds_speedMin" min="1" max="40" step="1" style="width:60px; padding:4px 6px;"> mph over the limit</label>
-        <button type="button" id="ds_speedSave" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; font-family:inherit; font-size:12.5px;">Save</button>
-        <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="ds_showAll"> Show events that don&rsquo;t count</label>
-      </div>
-      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 12px; font-size:13px;">
-        <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Text alerts <select id="ds_alertMode" style="padding:4px 6px; font-size:13px;"><option value="all">Every event that counts</option><option value="serious">Serious only (crash, collision warning, phone, no seat belt, 20+ over&hellip;)</option><option value="off">Off</option></select></label>
-        <span class="form-note" id="ds_alertNote" style="margin:0;"></span>
-      </div>
+      <p class="form-note" style="margin:6px 0 12px;"><strong>Pass</strong> = not the driver&rsquo;s fault. <strong>Fail</strong> = counts against his Driving Safety score. Wrong driver? Use <strong>Move to</strong>. Once you decide, the event leaves this list (it stays in Captain Metrics).</p>
       <div id="ds_warn"></div>
       <div id="ds_list"></div>
-      <p class="form-note" id="ds_empty" style="display:none;">No safety events in the last 60 days.</p>
+      <div id="ds_empty" style="display:none; text-align:center; padding:28px 10px; border:1px dashed var(--line); border-radius:10px; color:var(--muted); font-size:14px;">&#10003; All caught up &mdash; no Motive events waiting on a decision.</div>
+      <div id="ds_undoBar" style="display:none; position:sticky; bottom:12px; margin-top:10px; background:var(--charcoal); color:#fff; border-radius:8px; padding:9px 14px; font-size:13px; align-items:center; justify-content:space-between; gap:12px;"><span id="ds_undoText"></span><button type="button" id="ds_undoBtn" style="background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:3px 12px; font-size:12.5px; font-weight:700; cursor:pointer;">Undo</button></div>
+      <details style="margin-top:16px;">
+        <summary style="cursor:pointer; font-weight:600; font-size:13px; color:var(--charcoal);">Settings</summary>
+        <div style="padding:10px 0 0;">
+          <p class="form-note" style="margin-top:0;">Events go on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. An event still waiting on your call doesn&rsquo;t count either way.</p>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 10px; font-size:13px;">
+            <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Speeding counts at <input type="number" id="ds_speedMin" min="1" max="40" step="1" style="width:60px; padding:4px 6px;"> mph over the limit</label>
+            <button type="button" id="ds_speedSave" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; font-family:inherit; font-size:12.5px;">Save</button>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 10px; font-size:13px;">
+            <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Text alerts <select id="ds_alertMode" style="padding:4px 6px; font-size:13px;"><option value="all">Every event that counts</option><option value="serious">Serious only (crash, collision warning, phone, no seat belt, 20+ over&hellip;)</option><option value="off">Off</option></select></label>
+            <span class="form-note" id="ds_alertNote" style="margin:0;"></span>
+          </div>
+          <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="ds_showAll" style="width:auto; margin:0;"> Also list events that don&rsquo;t count (below the speeding line, dismissed in Motive)</label>
+        </div>
+      </details>
     </div>
 
     <div class="panel" id="mgrreview_panel_junkremoval" style="display:none;">
@@ -38955,7 +38964,9 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     if(d.lastError) warn.push(`<strong>Motive said:</strong> ${dsEsc(d.lastError)}${/40[13]/.test(d.lastError) ? '<br>The Motive API key may not have permission to read safety events. In Motive, open the API key\u2019s settings and allow safety / driver performance events.' : ''}`);
     if((d.unlinkedVehicles || []).length) warn.push(`Motive vehicle${d.unlinkedVehicles.length === 1 ? '' : 's'} not matched to a truck: ${d.unlinkedVehicles.map(dsEsc).join(', ')}. Link ${d.unlinkedVehicles.length === 1 ? 'it' : 'them'} in Fleet Maintenance (Current Mileage \u2192 Link Motive).`);
     document.getElementById('ds_warn').innerHTML = warn.map(w => `<div style="background:#FFF8E1; border:1px solid #f0d78c; border-radius:8px; padding:8px 12px; font-size:13px; margin-bottom:8px;">${w}</div>`).join('');
-    const evs = (d.events || []).filter(e => showAll || e.eligible);
+    // Only events still waiting on a decision; once passed or failed they
+    // leave this list (Captain Metrics keeps showing them).
+    const evs = (d.events || []).filter(e => !e.outcome && (e.eligible || showAll)).sort((x, y) => String(y.at).localeCompare(String(x.at)));
     const pending = (d.events || []).filter(e => e.pending).length;
     document.getElementById('mgrreview_drivingSafetyTabCount').textContent = pending ? `(${pending})` : '';
     window.motiveEventsPendingCount = pending; if(window.updateManagerReviewTileBadge) window.updateManagerReviewTileBadge();
@@ -38963,31 +38974,54 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     document.getElementById('ds_alertNote').textContent = !d.textingReady ? 'Texting isn\u2019t set up yet.' : !d.alertNumbers ? 'No numbers to text \u2014 add yours under Team Messages \u2192 Forward replies to.' : `Goes to the ${d.alertNumbers} number${d.alertNumbers === 1 ? '' : 's'} set under Team Messages \u2192 Forward replies to.`;
     document.getElementById('ds_empty').style.display = evs.length ? 'none' : 'block';
     const opts = dsRoster.map(n => `<option value="${dsEsc(n)}">${dsEsc(n)}</option>`).join('');
+    const chip = (txt, strong) => `<span style="display:inline-block; background:${strong ? '#FCDCD6' : '#f2f2f2'}; color:${strong ? '#8a1f17' : 'var(--charcoal)'}; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:${strong ? 700 : 600}; margin:0 4px 0 0;">${dsEsc(txt)}</span>`;
+    const dayKey = e => new Date(e.at).toLocaleDateString('en-CA');
+    const todayKey = new Date().toLocaleDateString('en-CA');
+    const yest = new Date(); yest.setDate(yest.getDate() - 1); const yestKey = yest.toLocaleDateString('en-CA');
+    let lastDay = '';
     list.innerHTML = evs.map(e => {
-      const t = new Date(e.at);
-      const detail = e.type === 'speeding' ? `${e.maxSpeedMph != null ? e.maxSpeedMph + ' mph' : ''}${e.postedMph != null ? ' in a ' + e.postedMph : ''}${e.overMph != null ? ` (${e.overMph} over)` : ''}${e.durationSec ? ` for ${Math.round(e.durationSec)}s` : ''}` : (e.maxSpeedMph != null ? `at ${e.maxSpeedMph} mph` : '');
-      const voided = e.outcome === 'pass';
-      const pill = (bg, fg, txt) => `<span style="background:${bg}; color:${fg}; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;">${txt}</span>`;
-      const badge = !e.eligible ? `<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11.5px;">${e.motiveDismissed ? 'Dismissed in Motive' : 'Doesn\u2019t count'}</span>`
-        : e.outcome === 'pass' ? pill('#E6F4EA', '#00612C', 'Pass')
-        : e.outcome === 'fail' ? pill('#FCDCD6', '#B3261E', 'Fail')
-        : (!e.driver ? '<span style="background:#fdecea; color:#b3261e; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:700;">No driver found</span> ' : '') + '<span style="background:#b3261e; color:#fff; padding:1px 8px; border-radius:10px; font-size:11.5px; font-weight:800;">New</span>';
-      const decided = e.review && e.outcome ? `<div style="font-size:12px; color:var(--muted); margin-top:2px;">Reviewed ${e.review.at ? new Date(e.review.at).toLocaleDateString() : ''}${e.review.by ? ' by ' + dsEsc(e.review.by) : ''}</div>` : '';
-      return `<div class="ds-row" data-id="${dsEsc(e.id)}" data-driver="${dsEsc(e.driver || '')}" style="border-top:1px solid var(--line); padding:10px 0; display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; ${voided ? 'opacity:.6;' : ''}">
-        <div style="min-width:240px; flex:1;">
-          <div><strong>${dsEsc(e.label)}</strong> ${detail ? `<span style="color:var(--muted); font-size:13px;">${dsEsc(detail)}</span>` : ''} ${badge}</div>
-          <div style="font-size:13px; margin-top:2px;">${t.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} ${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} \u00b7 ${dsEsc(e.truckName || 'Unknown truck')}${e.location ? ' \u00b7 ' + dsEsc(e.location) : ''}</div>
-          <div style="font-size:13px; margin-top:2px;">Driver: ${e.driver ? `<strong>${dsEsc(e.driver)}</strong> <span style="color:var(--muted);">(${dsEsc(dsHow(e))})</span>` : '<span style="color:#b3261e;">no Pre-Trip for this truck that day</span>'}</div>
-          <div class="ds-player" style="display:none; margin-top:8px;"></div>
-          ${decided}${e.review && e.review.note ? `<div style="font-size:12px; color:${e.outcome === 'fail' ? '#8a1f17' : 'var(--muted)'}; margin-top:2px;">${e.outcome === 'fail' ? 'Reason' : 'Note'}: ${dsEsc(e.review.note)}</div>` : ''}
+      const t = new Date(e.at), dk = dayKey(e);
+      let header = '';
+      if(dk !== lastDay){
+        lastDay = dk;
+        const n = evs.filter(x => dayKey(x) === dk).length;
+        header = `<div style="font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.05em; font-size:13px; font-weight:700; color:var(--muted); margin:14px 0 6px;">${dk === todayKey ? 'Today' : dk === yestKey ? 'Yesterday' : t.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} <span style="font-weight:600;">&middot; ${n}</span></div>`;
+      }
+      const chips = [];
+      if(e.type === 'speeding'){
+        if(e.maxSpeedMph != null) chips.push(chip(`${e.maxSpeedMph} mph${e.postedMph != null ? ' in a ' + e.postedMph : ''}`));
+        if(e.overMph != null) chips.push(chip(`+${e.overMph} over`, e.overMph >= 20));
+        if(e.durationSec) chips.push(chip(`${Math.round(e.durationSec)}s`));
+      } else if(e.maxSpeedMph != null) chips.push(chip(`at ${e.maxSpeedMph} mph`));
+      const noDriver = e.eligible && !e.driver;
+      const counts = e.eligible;
+      const stripe = !counts ? '#c9c9c9' : noDriver ? '#b3261e' : 'var(--brand-orange)';
+      const driverLine = e.driver
+        ? `<strong>${dsEsc(e.driver)}</strong>${dsHow(e) ? ` <span style="color:var(--muted);">&middot; ${dsEsc(dsHow(e))}</span>` : ''}`
+        : `<span style="color:#b3261e; font-weight:700;">No driver found</span> <span style="color:var(--muted);">&middot; no Pre-Trip for this truck that day</span>`;
+      const status = !counts ? `<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600;">${e.motiveDismissed ? 'Dismissed in Motive' : 'Doesn\u2019t count'}</span>` : '';
+      const canWatch = /^p/.test(e.id) && e.camera !== null;
+      const btn = (cls, act, label, color, filled) => `<button type="button" class="${cls}"${act ? ` data-act="${act}"` : ''} style="padding:6px 14px; font-size:12.5px; font-weight:700; border-radius:6px; border:1px solid ${color}; background:${filled ? color : '#fff'}; color:${filled ? '#fff' : color}; cursor:pointer; font-family:inherit;">${label}</button>`;
+      return `${header}<div class="ds-row" data-id="${dsEsc(e.id)}" data-driver="${dsEsc(e.driver || '')}" data-label="${dsEsc(e.label)}" style="background:#fff; border:1px solid var(--line); border-left:4px solid ${stripe}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+        <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:space-between; align-items:center;">
+          <div style="min-width:220px; flex:1;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:15px;">${dsEsc(e.label)}</strong>
+              <span style="font-size:12.5px; color:var(--muted);">${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+              ${status}
+            </div>
+            ${chips.length ? `<div style="margin-top:5px;">${chips.join('')}</div>` : ''}
+            <div style="font-size:13px; margin-top:5px;">${driverLine}</div>
+            <div style="font-size:12px; color:var(--muted); margin-top:2px;">${dsEsc(e.truckName || 'Unknown truck')}${e.location ? ' &middot; ' + dsEsc(e.location) : ''}</div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+            ${canWatch ? btn('ds-video', '', `&#9654; Watch${e.camera && e.camera.durationSec ? ' ' + Math.round(e.camera.durationSec) + 's' : ''}`, 'var(--charcoal)', true) : ''}
+            ${counts ? btn('ds-act', 'pass', 'Pass', '#00612C', false) + btn('ds-act', 'fail', 'Fail', '#B3261E', false) : ''}
+            ${counts ? `<select class="ds-who" title="Put this event on someone else" style="padding:5px 6px; font-size:12px; max-width:130px; color:var(--muted);"><option value="">Move to&hellip;</option>${opts}</select>` : ''}
+          </div>
         </div>
-        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-          ${/^p/.test(e.id) && e.camera !== null ? `<button type="button" class="ds-video" style="padding:5px 12px; font-size:12.5px; font-weight:700; border-radius:6px; border:1px solid var(--charcoal); background:var(--charcoal); color:#fff; cursor:pointer;">\u25b6 Watch${e.camera && e.camera.durationSec ? ' (' + Math.round(e.camera.durationSec) + 's)' : ''}</button>` : ''}
-          ${e.eligible && !e.outcome ? `<select class="ds-who" style="padding:4px 6px; font-size:12.5px; max-width:170px;"><option value="">Move to\u2026</option>${opts}</select>
-          <button type="button" class="ds-act" data-act="pass" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #00612C; background:#fff; color:#00612C; cursor:pointer;">Pass</button>
-          <button type="button" class="ds-act" data-act="fail" style="padding:5px 14px; font-size:12.5px; font-weight:600; border-radius:6px; border:1px solid #B3261E; background:#fff; color:#B3261E; cursor:pointer;">Fail</button>` : ''}
-          ${e.review ? `<button type="button" class="ds-act" data-act="clear" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; font-size:12.5px; cursor:pointer;">Undo</button>` : ''}
-        </div></div>`;
+        <div class="ds-player" style="display:none; margin-top:10px;"></div>
+      </div>`;
     }).join('');
     // Dashcam video: fresh links from Motive each time (theirs expire).
     list.querySelectorAll('.ds-video').forEach(b => b.addEventListener('click', async () => {
@@ -39027,18 +39061,37 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     list.querySelectorAll('.ds-row').forEach(row => {
       const send = async body => {
         const r = await fetch(`${API_BASE}/api/admin/driving-safety/${encodeURIComponent(row.dataset.id)}/review`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body) });
-        if(handleAuthFailure(r)) return; if(!r.ok){ alert((await r.json().catch(() => ({}))).error || 'Could not save.'); return; }
-        loadDrivingSafety();
+        if(handleAuthFailure(r)) return false; if(!r.ok){ alert((await r.json().catch(() => ({}))).error || 'Could not save.'); return false; }
+        loadDrivingSafety(); return true;
       };
-      row.querySelectorAll('.ds-act').forEach(b => b.onclick = () => {
-        if(b.dataset.act === 'pass'){ const note = prompt('Pass: not the driver\u2019s fault, so it won\u2019t count against him. Note (optional):', ''); if(note === null) return; send({ status: 'pass', note }); }
-        else if(b.dataset.act === 'fail'){ const note = prompt('Fail: this counts against ' + (row.dataset.driver || 'the driver') + '\u2019s Driving Safety score. Reason (optional):', ''); if(note === null) return; send({ status: 'fail', note }); }
-        else send({ status: 'clear' });
+      row.querySelectorAll('.ds-act').forEach(b => b.onclick = async () => {
+        let body;
+        if(b.dataset.act === 'pass'){ const note = prompt('Pass: not the driver\u2019s fault, so it won\u2019t count against him. Note (optional):', ''); if(note === null) return; body = { status: 'pass', note }; }
+        else { const note = prompt('Fail: this counts against ' + (row.dataset.driver || 'the driver') + '\u2019s Driving Safety score. Reason (optional):', ''); if(note === null) return; body = { status: 'fail', note }; }
+        row.style.opacity = '.4'; row.style.pointerEvents = 'none';
+        if(!(await send(body).catch(() => false))){ row.style.opacity = ''; row.style.pointerEvents = ''; return; }
+        dsShowUndo(row.dataset.id, `${row.dataset.label || 'Event'} marked ${body.status === 'pass' ? 'Pass' : 'Fail'}${row.dataset.driver ? ' \u2014 ' + row.dataset.driver : ''}.`);
       });
       const sel = row.querySelector('.ds-who');
       if(sel) sel.onchange = () => { if(!sel.value) return; if(!confirm(`Move this event to ${sel.value}?`)){ sel.value = ''; return; } send({ status: 'reassigned', reassignTo: sel.value }); };
     });
   }
+  // A short Undo after Pass / Fail, since the event leaves the list.
+  let dsUndoTimer = null, dsUndoId = null;
+  function dsShowUndo(id, text){
+    const bar = document.getElementById('ds_undoBar');
+    dsUndoId = id; document.getElementById('ds_undoText').textContent = text; bar.style.display = 'flex';
+    clearTimeout(dsUndoTimer); dsUndoTimer = setTimeout(() => { bar.style.display = 'none'; dsUndoId = null; }, 10000);
+  }
+  document.getElementById('ds_undoBtn').addEventListener('click', async () => {
+    const id = dsUndoId; document.getElementById('ds_undoBar').style.display = 'none'; clearTimeout(dsUndoTimer); dsUndoId = null;
+    if(!id) return;
+    try{
+      const r = await fetch(`${API_BASE}/api/admin/driving-safety/${encodeURIComponent(id)}/review`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ status: 'clear' }) });
+      if(handleAuthFailure(r)) return; if(!r.ok){ alert((await r.json().catch(() => ({}))).error || 'Could not undo.'); return; }
+    }catch(err){ alert('Could not undo \u2014 check your connection.'); return; }
+    loadDrivingSafety();
+  });
   document.getElementById('ds_showAll').addEventListener('change', renderDrivingSafety);
   document.getElementById('ds_alertMode').addEventListener('change', async e => {
     try{ const r = await fetch(`${API_BASE}/api/admin/app-settings`, { method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({ settings: { captainMetrics: { motiveAlerts: e.target.value } } }) }); if(handleAuthFailure(r)) return; }catch(err){}
