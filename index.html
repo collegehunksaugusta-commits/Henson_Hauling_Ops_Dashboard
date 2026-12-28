@@ -8297,6 +8297,23 @@ window.openEmailDraft = function(o){
         <p class="form-note" id="employeeNonAdminNote" style="display:none;">This section only shows for administrators.</p>
       </div>
 
+      <div class="panel" id="ftePanel">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">Full-Time Equivalent (FTE) &mdash; Part-Time Workers <span style="font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; background:var(--offwhite); padding:2px 8px; border-radius:10px; vertical-align:middle;">Admin Only</span></h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <label style="margin:0; font-size:12px;">Month <select id="fteMonth" style="font-size:13px;"></select></label>
+            <label style="margin:0; font-size:12px;">Method
+              <select id="fteMethod" style="font-size:13px;">
+                <option value="aca">IRS / ACA (120 hrs = 1 FTE)</option>
+                <option value="forty">40-hour week</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="fteContent"></div>
+        <p class="form-note" id="fteNonAdminNote" style="display:none;">This section only shows for administrators.</p>
+      </div>
+
       <div class="panel" id="summaryPanel">
         <h3>Summary</h3>
         <table style="width:100%; border-collapse:collapse; font-size:13px;">
@@ -13568,6 +13585,111 @@ window.openEmailDraft = function(o){
       .map(agg => ({ ...agg, label: periodLabelOf(agg.key, mode) }));
   }
 
+
+  // ---------- Full-Time Equivalent (FTE) of part-time workers ----------
+  // From the per-employee hours already on each payroll week. A week's
+  // hours are spread evenly over its days, so a week crossing a month line
+  // is split between the two months. Part-time = under 130 hours in the
+  // month (the IRS's 30 hours/week line). Someone paid with no hours
+  // (salaried) counts as full-time.
+  //  - IRS / ACA: each part-timer's hours count up to 120; total / 120.
+  //  - 40-hour week: total part-time hours / (40 x weeks in the month).
+  const FTE_FULL_TIME_MONTHLY_HOURS = 130;
+  function fteDays(a, b){ const out = []; const d = new Date(a + 'T12:00:00'), e = new Date(b + 'T12:00:00'); while(d <= e){ out.push(d.toLocaleDateString('en-CA')); d.setDate(d.getDate() + 1); } return out; }
+  function fteMonthlyData(){
+    const months = {};   // 'YYYY-MM' -> { people: {key: {name, hours, paid}}, coveredDays: Set }
+    (weeks || []).forEach(w => {
+      if(!w || !w.weekStart || !Array.isArray(w.employees) || !w.employees.length) return;
+      const days = fteDays(w.weekStart, w.weekEnd || w.weekStart);
+      if(!days.length) return;
+      days.forEach(day => {
+        const m = day.slice(0, 7);
+        const mo = months[m] = months[m] || { people: {}, coveredDays: new Set() };
+        mo.coveredDays.add(day);
+        w.employees.forEach(e => {
+          if(!e || !e.name) return;
+          const key = window.nameDedupKey ? window.nameDedupKey(e.name) : String(e.name).toLowerCase().trim();
+          const hrs = ((Number(e.regHrs) || 0) + (Number(e.otHrs) || 0)) / days.length;
+          const rec = mo.people[key] = mo.people[key] || { name: String(e.name).trim(), hours: 0, paid: 0 };
+          rec.hours += hrs;
+          rec.paid += (Number(e.totalEarnings) || 0) / days.length;
+        });
+      });
+    });
+    return months;
+  }
+  function fteForMonth(mo, monthKey, method){
+    const [y, mm] = monthKey.split('-').map(Number);
+    const daysInMonth = new Date(y, mm, 0).getDate();
+    const people = Object.values(mo.people).filter(r => r.hours > 0.01 || r.paid > 0.01);
+    const fullTime = people.filter(r => r.hours >= FTE_FULL_TIME_MONTHLY_HOURS || (r.hours <= 0.01 && r.paid > 0));
+    const partTime = people.filter(r => !fullTime.includes(r)).sort((a, b) => b.hours - a.hours);
+    const ptHours = partTime.reduce((t, r) => t + r.hours, 0);
+    let fte;
+    if(method === 'forty'){
+      fte = ptHours / (40 * (daysInMonth / 7));
+    } else {
+      fte = Math.floor(partTime.reduce((t, r) => t + Math.min(r.hours, 120), 0) / 120 * 100) / 100;
+    }
+    return { fullTime, partTime, ptHours, fte, daysInMonth, covered: mo.coveredDays.size };
+  }
+  function fteEsc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fteMonthLabel(k){ const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); }
+  function renderFte(){
+    const panel = document.getElementById('ftePanel'); if(!panel) return;
+    const isAdmin = isCurrentUserAdmin();
+    document.getElementById('fteNonAdminNote').style.display = isAdmin ? 'none' : 'block';
+    const content = document.getElementById('fteContent');
+    const monthSel = document.getElementById('fteMonth');
+    monthSel.parentElement.style.display = isAdmin ? '' : 'none';
+    document.getElementById('fteMethod').parentElement.style.display = isAdmin ? '' : 'none';
+    if(!isAdmin){ content.innerHTML = ''; return; }
+    const data = fteMonthlyData();
+    const keys = Object.keys(data).sort();
+    if(!keys.length){ content.innerHTML = '<p class="form-note">No per-employee payroll hours saved yet.</p>'; return; }
+    const prev = monthSel.value;
+    monthSel.innerHTML = keys.slice().reverse().map(k => `<option value="${k}">${fteMonthLabel(k)}${data[k].coveredDays.size < new Date(+k.slice(0,4), +k.slice(5,7), 0).getDate() ? ' (partial)' : ''}</option>`).join('');
+    // Default: the latest month payroll fully covers, else the latest.
+    const full = keys.filter(k => data[k].coveredDays.size >= new Date(+k.slice(0,4), +k.slice(5,7), 0).getDate());
+    monthSel.value = keys.includes(prev) ? prev : (full.length ? full[full.length - 1] : keys[keys.length - 1]);
+    const k = monthSel.value;
+    const method = document.getElementById('fteMethod').value;
+    const r = fteForMonth(data[k], k, method);
+    const n2 = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n1 = v => v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const kpi = (label, val, sub) => `<div class="kpi-card"><span class="label">${label}</span><span class="big">${val}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>`;
+    const partial = r.covered < r.daysInMonth ? `<p class="form-note" style="color:#8a6100;">Payroll only covers ${r.covered} of ${r.daysInMonth} days of ${fteMonthLabel(k)} so far &mdash; these numbers will grow as more weeks are uploaded.</p>` : '';
+    // 12-month average of full-time + FTE (IRS method), for the 50-employee line.
+    let aleHtml = '';
+    if(method === 'aca'){
+      const idx = keys.indexOf(k);
+      const last12 = keys.slice(Math.max(0, idx - 11), idx + 1).filter(m => data[m].coveredDays.size >= new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate());
+      if(last12.length){
+        const avg = last12.reduce((t, m) => { const x = fteForMonth(data[m], m, 'aca'); return t + x.fullTime.length + x.fte; }, 0) / last12.length;
+        aleHtml = `<p class="form-note">Average full-time employees + FTEs over the last ${last12.length} full month${last12.length === 1 ? '' : 's'}: <strong>${n2(avg)}</strong>. The ACA employer rules start at an average of 50 over a calendar year.</p>`;
+      }
+    }
+    const methodNote = method === 'aca'
+      ? 'Part-time = under 130 hours in the month. Each part-timer counts up to 120 hours; the total is divided by 120.'
+      : `Part-time = under 130 hours in the month. Their total hours divided by a 40-hour week (${n1(40 * r.daysInMonth / 7)} hours this month).`;
+    const rows = r.partTime.map(p => `<tr><td style="padding:4px; border-bottom:1px solid var(--line);">${fteEsc(p.name)}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${n1(p.hours)}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${n1(p.hours / (r.daysInMonth / 7))}</td></tr>`).join('');
+    content.innerHTML = `${partial}
+      <div class="kpi-row kpi-row-4" style="margin-top:10px;">
+        ${kpi('FTE of Part-Timers', n2(r.fte), `${r.partTime.length} part-time worker${r.partTime.length === 1 ? '' : 's'}`)}
+        ${kpi('Part-Time Hours', n1(r.ptHours), fteMonthLabel(k))}
+        ${kpi('Full-Time Employees', r.fullTime.length, '130+ hrs or salaried')}
+        ${kpi('Total (FT + FTE)', n2(r.fullTime.length + r.fte), '')}
+      </div>
+      <p class="form-note">${methodNote}</p>${aleHtml}
+      ${r.partTime.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer; font-size:13px; font-weight:600;">Part-time workers (${r.partTime.length})</summary>
+        <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
+          <thead><tr><th style="text-align:left; padding:4px; border-bottom:1px solid var(--line);">Employee</th><th style="text-align:right; padding:4px; border-bottom:1px solid var(--line);">Hours in month</th><th style="text-align:right; padding:4px; border-bottom:1px solid var(--line);">Avg hrs / week</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></details>` : ''}`;
+  }
+  document.getElementById('fteMonth').addEventListener('change', renderFte);
+  document.getElementById('fteMethod').addEventListener('change', renderFte);
+
   function renderAll(){
     const periods = groupedPeriods();
     weekSelect.innerHTML = periods.map(p => `<option value="${p.key}">${p.label}</option>`).join('');
@@ -13576,6 +13698,7 @@ window.openEmailDraft = function(o){
     renderTrend();
     renderSummaryTable();
     updatePeriodButtons();
+    try{ renderFte(); }catch(err){ console.error('FTE render failed:', err); }
   }
 
   function updatePeriodButtons(){
