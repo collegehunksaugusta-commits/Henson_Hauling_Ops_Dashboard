@@ -8301,7 +8301,14 @@ window.openEmailDraft = function(o){
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <h3 style="margin:0;">Full-Time Equivalent (FTE) &mdash; Part-Time Workers <span style="font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; background:var(--offwhite); padding:2px 8px; border-radius:10px; vertical-align:middle;">Admin Only</span></h3>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <label style="margin:0; font-size:12px;">Month <select id="fteMonth" style="font-size:13px;"></select></label>
+            <label style="margin:0; font-size:12px;">View
+              <select id="fteView" style="font-size:13px;">
+                <option value="month">Month</option>
+                <option value="year">Calendar year</option>
+                <option value="t12">Last 12 months</option>
+              </select>
+            </label>
+            <label style="margin:0; font-size:12px;"><span id="fteMonthLabel">Month</span> <select id="fteMonth" style="font-size:13px;"></select></label>
             <label style="margin:0; font-size:12px;">Method
               <select id="fteMethod" style="font-size:13px;">
                 <option value="aca">IRS / ACA (120 hrs = 1 FTE)</option>
@@ -13641,12 +13648,17 @@ window.openEmailDraft = function(o){
     document.getElementById('fteNonAdminNote').style.display = isAdmin ? 'none' : 'block';
     const content = document.getElementById('fteContent');
     const monthSel = document.getElementById('fteMonth');
-    monthSel.parentElement.style.display = isAdmin ? '' : 'none';
+    const view = document.getElementById('fteView').value;
+    monthSel.parentElement.style.display = isAdmin && view !== 't12' ? '' : 'none';
     document.getElementById('fteMethod').parentElement.style.display = isAdmin ? '' : 'none';
+    document.getElementById('fteView').parentElement.style.display = isAdmin ? '' : 'none';
     if(!isAdmin){ content.innerHTML = ''; return; }
     const data = fteMonthlyData();
     const keys = Object.keys(data).sort();
     if(!keys.length){ content.innerHTML = '<p class="form-note">No per-employee payroll hours saved yet.</p>'; return; }
+    if(view !== 'month'){ renderFteAnnual(view, data, keys); return; }
+    document.getElementById('fteMonthLabel').textContent = 'Month';
+    if(!/^\d{4}-\d{2}$/.test(monthSel.value)) monthSel.value = '';
     const prev = monthSel.value;
     monthSel.innerHTML = keys.slice().reverse().map(k => `<option value="${k}">${fteMonthLabel(k)}${data[k].coveredDays.size < new Date(+k.slice(0,4), +k.slice(5,7), 0).getDate() ? ' (partial)' : ''}</option>`).join('');
     // Default: the latest month payroll fully covers, else the latest.
@@ -13687,6 +13699,60 @@ window.openEmailDraft = function(o){
           <tbody>${rows}</tbody>
         </table></details>` : ''}`;
   }
+
+  // Annualized: the average of each full month in the period (months that
+  // payroll only partly covers are left out, so a half-uploaded month
+  // doesn't drag the average down).
+  function fteMonthFull(data, m){ return data[m].coveredDays.size >= new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate(); }
+  function renderFteAnnual(view, data, keys){
+    const content = document.getElementById('fteContent');
+    const monthSel = document.getElementById('fteMonth');
+    const method = document.getElementById('fteMethod').value;
+    let months, label;
+    if(view === 'year'){
+      document.getElementById('fteMonthLabel').textContent = 'Year';
+      const years = [...new Set(keys.map(k => k.slice(0, 4)))].sort().reverse();
+      const prev = monthSel.value;
+      monthSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+      monthSel.value = years.includes(prev) ? prev : years[0];
+      label = monthSel.value;
+      months = keys.filter(k => k.startsWith(label + '-'));
+    } else {
+      const full = keys.filter(k => fteMonthFull(data, k));
+      months = full.slice(-12);
+      label = months.length ? `${fteMonthLabel(months[0])} \u2013 ${fteMonthLabel(months[months.length - 1])}` : '';
+    }
+    const fullMonths = months.filter(m => fteMonthFull(data, m));
+    if(!fullMonths.length){ content.innerHTML = '<p class="form-note">No full months of payroll in this period yet.</p>'; return; }
+    const per = fullMonths.map(m => Object.assign({ m }, fteForMonth(data[m], m, method)));
+    const avg = f => per.reduce((t, r) => t + f(r), 0) / per.length;
+    const avgFte = avg(r => r.fte), avgFt = avg(r => r.fullTime.length), avgPt = avg(r => r.partTime.length);
+    const ptHours = per.reduce((t, r) => t + r.ptHours, 0);
+    const annualHours = avg(r => r.ptHours) * 12;
+    const n2 = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n1 = v => v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const n0 = v => Math.round(v).toLocaleString();
+    const kpi = (l, v, sub) => `<div class="kpi-card"><span class="label">${l}</span><span class="big">${v}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>`;
+    const skipped = months.length - fullMonths.length;
+    const basis = `Average of ${per.length} full month${per.length === 1 ? '' : 's'}${view === 'year' && per.length < 12 ? ` of ${label} (the rest aren\u2019t on payroll yet)` : ''}${skipped ? `; ${skipped} partly uploaded month${skipped === 1 ? '' : 's'} left out` : ''}.`;
+    const ale = method === 'aca' ? ` The ACA employer rules start at an average of 50 full-time + FTE over a calendar year.` : '';
+    const rows = per.map(r => `<tr><td style="padding:4px; border-bottom:1px solid var(--line);">${fteMonthLabel(r.m)}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${r.fullTime.length}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${r.partTime.length}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${n0(r.ptHours)}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${n2(r.fte)}</td><td style="padding:4px; border-bottom:1px solid var(--line); text-align:right;">${n2(r.fullTime.length + r.fte)}</td></tr>`).join('');
+    const th = (t, left) => `<th style="text-align:${left ? 'left' : 'right'}; padding:4px; border-bottom:1px solid var(--line);">${t}</th>`;
+    content.innerHTML = `
+      <div class="kpi-row kpi-row-4" style="margin-top:10px;">
+        ${kpi('Annual FTE of Part-Timers', n2(avgFte), `avg ${n1(avgPt)} part-time workers`)}
+        ${kpi('Part-Time Hours / Year', n0(annualHours), per.length < 12 ? `projected from ${n0(ptHours)} hrs` : '')}
+        ${kpi('Avg Full-Time Employees', n1(avgFt), '130+ hrs or salaried')}
+        ${kpi('Avg Total (FT + FTE)', n2(avgFt + avgFte), '')}
+      </div>
+      <p class="form-note">${basis}${ale}</p>
+      <details style="margin-top:6px;"><summary style="cursor:pointer; font-size:13px; font-weight:600;">Month by month</summary>
+        <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
+          <thead><tr>${th('Month', true)}${th('Full-time')}${th('Part-time')}${th('PT hours')}${th('FTE')}${th('FT + FTE')}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table></details>`;
+  }
+  document.getElementById('fteView').addEventListener('change', () => { document.getElementById('fteMonth').value = ''; renderFte(); });
   document.getElementById('fteMonth').addEventListener('change', renderFte);
   document.getElementById('fteMethod').addEventListener('change', renderFte);
 
