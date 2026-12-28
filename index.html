@@ -8315,6 +8315,7 @@ window.openEmailDraft = function(o){
                 <option value="forty">40-hour week</option>
               </select>
             </label>
+            <label style="margin:0; font-size:12px; display:flex; align-items:center; gap:4px;" title="S corporation shareholders owning more than 2% aren't employees for the IRS count"><input type="checkbox" id="fteExcludeOwners" style="width:auto; margin:0;"> Leave out owners</label>
           </div>
         </div>
         <div id="fteContent"></div>
@@ -13625,10 +13626,31 @@ window.openEmailDraft = function(o){
     });
     return months;
   }
+  // Owners (S corporation shareholders over 2%) can be left out of the
+  // count -- the IRS doesn't treat them as employees. Owners are the ones
+  // set in Employee Duties (Aaron and Heather Henson by default).
+  let fteOverrideOwners = null;   // set while working out the other figure
+  function fteExcludingOwners(){
+    if(fteOverrideOwners !== null) return fteOverrideOwners;
+    const box = document.getElementById('fteExcludeOwners'); return !!(box && box.checked);
+  }
+  function fteIsOwner(name){ return !!(window.empDuties && window.empDuties.classify(name, {}) === 'owner'); }
+  function fteOwnersNote(data, keysForTotal, method){
+    // The total the other way (owners in vs. out), so both are visible.
+    const on = fteExcludingOwners();
+    fteOverrideOwners = !on;
+    try{
+      const per = keysForTotal.map(m => fteForMonth(data[m], m, method));
+      const other = per.reduce((t, r) => t + r.fullTime.length + r.fte, 0) / (per.length || 1);
+      const owners = [...new Set(keysForTotal.flatMap(m => Object.values(data[m].people).map(r => r.name)).filter(fteIsOwner))];
+      if(!owners.length) return '';
+      return ` ${on ? 'Leaving out' : 'Includes'} owner${owners.length === 1 ? '' : 's'} ${owners.map(fteEsc).join(' and ')}. ${on ? 'With' : 'Without'} ${owners.length === 1 ? 'him' : 'them'}, the total is ${other.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`;
+    } finally { fteOverrideOwners = null; }
+  }
   function fteForMonth(mo, monthKey, method){
     const [y, mm] = monthKey.split('-').map(Number);
     const daysInMonth = new Date(y, mm, 0).getDate();
-    const people = Object.values(mo.people).filter(r => r.hours > 0.01 || r.paid > 0.01);
+    const people = Object.values(mo.people).filter(r => (r.hours > 0.01 || r.paid > 0.01) && !(fteExcludingOwners() && fteIsOwner(r.name)));
     const fullTime = people.filter(r => r.hours >= FTE_FULL_TIME_MONTHLY_HOURS || (r.hours <= 0.01 && r.paid > 0));
     const partTime = people.filter(r => !fullTime.includes(r)).sort((a, b) => b.hours - a.hours);
     const ptHours = partTime.reduce((t, r) => t + r.hours, 0);
@@ -13652,6 +13674,7 @@ window.openEmailDraft = function(o){
     monthSel.parentElement.style.display = isAdmin && view !== 't12' ? '' : 'none';
     document.getElementById('fteMethod').parentElement.style.display = isAdmin ? '' : 'none';
     document.getElementById('fteView').parentElement.style.display = isAdmin ? '' : 'none';
+    document.getElementById('fteExcludeOwners').parentElement.style.display = isAdmin ? '' : 'none';
     if(!isAdmin){ content.innerHTML = ''; return; }
     const data = fteMonthlyData();
     const keys = Object.keys(data).sort();
@@ -13692,7 +13715,7 @@ window.openEmailDraft = function(o){
         ${kpi('Full-Time Employees', r.fullTime.length, '130+ hrs or salaried')}
         ${kpi('Total (FT + FTE)', n2(r.fullTime.length + r.fte), '')}
       </div>
-      <p class="form-note">${methodNote}</p>${aleHtml}
+      <p class="form-note">${methodNote}${fteOwnersNote(data, [k], method)}</p>${aleHtml}
       ${r.partTime.length ? `<details style="margin-top:6px;"><summary style="cursor:pointer; font-size:13px; font-weight:600;">Part-time workers (${r.partTime.length})</summary>
         <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
           <thead><tr><th style="text-align:left; padding:4px; border-bottom:1px solid var(--line);">Employee</th><th style="text-align:right; padding:4px; border-bottom:1px solid var(--line);">Hours in month</th><th style="text-align:right; padding:4px; border-bottom:1px solid var(--line);">Avg hrs / week</th></tr></thead>
@@ -13745,13 +13768,19 @@ window.openEmailDraft = function(o){
         ${kpi('Avg Full-Time Employees', n1(avgFt), '130+ hrs or salaried')}
         ${kpi('Avg Total (FT + FTE)', n2(avgFt + avgFte), '')}
       </div>
-      <p class="form-note">${basis}${ale}</p>
+      <p class="form-note">${basis}${ale}${fteOwnersNote(data, fullMonths, method)}</p>
       <details style="margin-top:6px;"><summary style="cursor:pointer; font-size:13px; font-weight:600;">Month by month</summary>
         <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
           <thead><tr>${th('Month', true)}${th('Full-time')}${th('Part-time')}${th('PT hours')}${th('FTE')}${th('FT + FTE')}</tr></thead>
           <tbody>${rows}</tbody>
         </table></details>`;
   }
+  (function(){
+    const box = document.getElementById('fteExcludeOwners');
+    let saved = null; try{ saved = localStorage.getItem('fteExcludeOwners'); }catch(err){}
+    box.checked = saved === null ? true : saved === '1';
+    box.addEventListener('change', () => { try{ localStorage.setItem('fteExcludeOwners', box.checked ? '1' : '0'); }catch(err){} renderFte(); });
+  })();
   document.getElementById('fteView').addEventListener('change', () => { document.getElementById('fteMonth').value = ''; renderFte(); });
   document.getElementById('fteMonth').addEventListener('change', renderFte);
   document.getElementById('fteMethod').addEventListener('change', renderFte);
