@@ -9863,7 +9863,7 @@ window.openEmailDraft = function(o){
       <details style="margin-top:16px;">
         <summary style="cursor:pointer; font-weight:600; font-size:13px; color:var(--charcoal);">Settings</summary>
         <div style="padding:10px 0 0;">
-          <p class="form-note" style="margin-top:0;">Events go on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. An event still waiting on your call doesn&rsquo;t count either way.</p>
+          <p class="form-note" style="margin-top:0;">Only events Motive has confirmed come in here &mdash; Motive screens its camera events for false alarms first and grades the real ones by severity. Events go on whoever had the wheel: the Captain who did that truck&rsquo;s Pre-Trip, or whoever tapped &ldquo;I&rsquo;m driving&rdquo; in the HUNK Portal after. An event still waiting on your call doesn&rsquo;t count either way.</p>
           <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:0 0 10px; font-size:13px;">
             <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Speeding counts at <input type="number" id="ds_speedMin" min="1" max="40" step="1" style="width:60px; padding:4px 6px;"> mph over the limit</label>
             <button type="button" id="ds_speedSave" style="background:#fff; border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; font-family:inherit; font-size:12.5px;">Save</button>
@@ -9872,7 +9872,7 @@ window.openEmailDraft = function(o){
             <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;">Text alerts <select id="ds_alertMode" style="padding:4px 6px; font-size:13px;"><option value="all">Every event that counts</option><option value="serious">Serious only (crash, collision warning, phone, no seat belt, 20+ over&hellip;)</option><option value="off">Off</option></select></label>
             <span class="form-note" id="ds_alertNote" style="margin:0;"></span>
           </div>
-          <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="ds_showAll" style="width:auto; margin:0;"> Also list events that don&rsquo;t count (below the speeding line, dismissed in Motive)</label>
+          <label style="margin:0; display:flex; align-items:center; gap:6px; text-transform:none; letter-spacing:normal; font-size:13px;"><input type="checkbox" id="ds_showAll" style="width:auto; margin:0;"> Also list events that don&rsquo;t count (below the speeding line, dismissed or not confirmed by Motive)</label>
         </div>
       </details>
     </div>
@@ -39032,7 +39032,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       const driverLine = e.driver
         ? `<strong>${dsEsc(e.driver)}</strong>${dsHow(e) ? ` <span style="color:var(--muted);">&middot; ${dsEsc(dsHow(e))}</span>` : ''}`
         : `<span style="color:#b3261e; font-weight:700;">No driver found</span> <span style="color:var(--muted);">&middot; no Pre-Trip for this truck that day</span>`;
-      const status = !counts ? `<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600;">${e.motiveDismissed ? 'Dismissed in Motive' : 'Doesn\u2019t count'}</span>` : '';
+      const status = !counts ? `<span style="background:#f0f0f0; color:#777; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600;">${e.motiveDismissed ? 'Dismissed in Motive' : e.awaitingMotive ? 'Not confirmed by Motive' : 'Doesn\u2019t count'}</span>` : '';
       const canWatch = /^p/.test(e.id) && e.camera !== null;
       const btn = (cls, act, label, color, filled) => `<button type="button" class="${cls}"${act ? ` data-act="${act}"` : ''} style="padding:6px 14px; font-size:12.5px; font-weight:700; border-radius:6px; border:1px solid ${color}; background:${filled ? color : '#fff'}; color:${filled ? '#fff' : color}; cursor:pointer; font-family:inherit;">${label}</button>`;
       return `${header}<div class="ds-row" data-id="${dsEsc(e.id)}" data-driver="${dsEsc(e.driver || '')}" data-label="${dsEsc(e.label)}" style="background:#fff; border:1px solid var(--line); border-left:4px solid ${stripe}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">

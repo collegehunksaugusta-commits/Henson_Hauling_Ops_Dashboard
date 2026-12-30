@@ -3795,6 +3795,13 @@ function motiveFieldSnapshot(e) {
   });
   return out;
 }
+// Motive's severity grade for a stored event (older records only have it
+// inside the raw-field snapshot).
+function motiveSeverity(ev) {
+  if (!ev) return null;
+  if (ev.severity) return ev.severity;
+  try { return JSON.parse((ev.motiveFields || {}).metadata || '{}').severity || null; } catch (e) { return null; }
+}
 // Pulls the last `days` days of safety and speeding events from Motive.
 let safetySyncRunning = false;
 async function syncMotiveSafetyEvents(days) {
@@ -3806,7 +3813,13 @@ async function syncMotiveSafetyEvents(days) {
   const errors = [];
   let added = 0;
   const newIds = [];
-  const put = ev => { if (!store.events[ev.id]) { added++; newIds.push(ev.id); } store.events[ev.id] = Object.assign({}, store.events[ev.id] || {}, ev); };
+  const put = ev => {
+    const prev = store.events[ev.id];
+    if (!prev) { added++; newIds.push(ev.id); }
+    // Motive just finished screening it (it now has a severity): text about it now.
+    else if (/^p/.test(ev.id) && !motiveSeverity(prev) && ev.severity) newIds.push(ev.id);
+    store.events[ev.id] = Object.assign({}, prev || {}, ev);
+  };
   try {
     try {
       const perf = await motiveGetAll('/v2/driver_performance_events', { start_date: start, end_date: end, media_required: 'true' }, 'driver_performance_events');
@@ -3816,7 +3829,9 @@ async function syncMotiveSafetyEvents(days) {
         put({ id: 'p' + e.id, source: 'motive', type: String(e.type || ''), at: e.start_time, endAt: e.end_time || null,
           vehicleId: v.id != null ? String(v.id) : null, vehicleNumber: v.number || '', vin: v.vin || '',
           // Motive gives event speeds in km/h (even with X-Metric-Units: false).
-          maxSpeedMph: kphToMph(e.max_speed), severity: e.severity || null, aggregated: !!e.aggregated,
+          // Motive puts its severity grade in metadata once its review (AI +
+          // safety team) confirms the event; until then it's blank.
+          maxSpeedMph: kphToMph(e.max_speed), severity: (e.metadata && typeof e.metadata === 'object' && e.metadata.severity) || e.severity || null, aggregated: !!e.aggregated,
           location: e.location || '', lat: e.lat || null, lon: e.lon || null,
           mediaUrl: findMediaUrl(e.camera_media || e.media || null, 0), coachingStatus: e.coaching_status || null,
           // Dashcam clip: Motive's video links expire, so only what's needed
@@ -3939,8 +3954,14 @@ function attributeSafetyEvents(store, trucks, ptiRecords, switches, reviews, set
     const motiveDismissed = MOTIVE_DISMISSED.has(String(ev.coachingStatus || '').toLowerCase()) || MOTIVE_DISMISSED.has(String(ev.motiveStatus || '').toLowerCase());
     if (motiveDismissed) eligible = false;
     const outcome = !rv ? null : rv.outcome || (rv.status === 'void' ? 'pass' : rv.status === 'ok' ? 'fail' : null);
+    // Only events Motive has confirmed (given a severity) come in for review,
+    // so the office isn't re-screening what Motive throws out. Events from
+    // before this was tracked (no motiveFields) and ones already decided here
+    // are left as they were.
+    const awaitingMotive = /^p/.test(ev.id) && !!ev.motiveFields && !motiveSeverity(ev);
+    if (awaitingMotive && !outcome) eligible = false;
     const counts = eligible && outcome === 'fail';
-    return Object.assign({}, ev, { motiveDismissed, date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, eligible, outcome, pending: eligible && !outcome, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
+    return Object.assign({}, ev, { motiveDismissed, awaitingMotive, date, truckId: t ? t.id : null, truckName: t ? (t.nickname || ev.vehicleNumber) : ev.vehicleNumber, driver, how, eligible, outcome, pending: eligible && !outcome, counts, label: SAFETY_LABELS[ev.type] || ev.type.replace(/_/g, ' '), review: rv });
   }).filter(e => !startDate || e.date >= startDate).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 // Days each person drove (Pre-Trip or switch), for the score's denominator.
