@@ -3780,6 +3780,21 @@ async function motiveGetAll(path, params, listKey) {
   }
   return out;
 }
+// Everything Motive sent about an event except media links and the nested
+// vehicle/driver records -- kept so we can see which field marks an event
+// as reviewed by Motive (to only pull events after their screening).
+function motiveFieldSnapshot(e) {
+  const out = {};
+  Object.entries(e || {}).forEach(([k, v]) => {
+    if (/media|url|vehicle|driver|camera|thumbnail|video/i.test(k)) return;
+    if (v == null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+      if (typeof v === 'string' && /^https?:/i.test(v)) return;
+      out[k] = typeof v === 'string' ? v.slice(0, 80) : v;
+    } else if (Array.isArray(v)) out[k] = `[${v.length}] ` + JSON.stringify(v.map(x => (x && typeof x === 'object') ? unwrapMotive(x) : x)).replace(/https?:[^"]*/g, 'URL').slice(0, 200);
+    else if (typeof v === 'object') out[k] = JSON.stringify(unwrapMotive(v)).replace(/https?:[^"]*/g, 'URL').slice(0, 200);
+  });
+  return out;
+}
 // Pulls the last `days` days of safety and speeding events from Motive.
 let safetySyncRunning = false;
 async function syncMotiveSafetyEvents(days) {
@@ -3806,7 +3821,7 @@ async function syncMotiveSafetyEvents(days) {
           mediaUrl: findMediaUrl(e.camera_media || e.media || null, 0), coachingStatus: e.coaching_status || null,
           // Dashcam clip: Motive's video links expire, so only what's needed
           // to fetch fresh ones is kept (see /driving-safety/:id/video).
-          camera: storeCameraMedia(e.camera_media) });
+          camera: storeCameraMedia(e.camera_media), motiveFields: motiveFieldSnapshot(e) });
       });
     } catch (err) { errors.push(err.message); }
     try {
@@ -3818,7 +3833,7 @@ async function syncMotiveSafetyEvents(days) {
           vehicleId: v.id != null ? String(v.id) : null, vehicleNumber: v.number || '', vin: '',
           maxSpeedMph: kphToMph(e.max_vehicle_speed), overMph: kphToMph(e.max_over_speed_in_kph), postedMph: kphToMph(e.max_posted_speed_limit_in_kph),
           durationSec: e.duration != null ? Number(e.duration) : null, severity: e.severity || null, motiveStatus: e.status || null, coachingStatus: e.coaching_status || null,
-          location: '', lat: e.start_lat || null, lon: e.start_lon || null, mediaUrl: null });
+          location: '', lat: e.start_lat || null, lon: e.start_lon || null, mediaUrl: null, motiveFields: motiveFieldSnapshot(e) });
       });
     } catch (err) { errors.push(err.message); }
     // Safety and speeding events often leave out the VIN, and Fleet usually
