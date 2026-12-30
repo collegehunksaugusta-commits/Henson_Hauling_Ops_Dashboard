@@ -2801,6 +2801,10 @@ async function myTipsFor(personName) {
 // commission (after any damage deduction) per pay week; each person only
 // ever gets his own.
 const CREW_PAY_PREVIEW_KEY = 'crew-pay-preview';   // { payWeek: { publishedAt, people: { name: { commission, damage } } } }
+// Only 5-star reviews earn the review bonus. Lower-star reviews can still be
+// credited -- the crew sees them in the HUNK Portal as feedback. The rating
+// is saved on the credit; credits saved before this rule have none and pay.
+function reviewCreditPays(a) { return !(a && Number(a.rating) > 0 && Number(a.rating) < 5); }
 async function myExtrasFor(personName) {
   const me = nameCoreKey(personName);
   const [allocRaw, previewRaw] = await Promise.all([redis.get('google-review-allocations'), redis.get(CREW_PAY_PREVIEW_KEY)]);
@@ -2811,6 +2815,7 @@ async function myExtrasFor(personName) {
   const reviews = { rate, thisWeek: { count: 0, items: [] }, lastWeek: { count: 0 } };
   Object.values(JSON.parse(allocRaw || '{}')).forEach(a => {
     if (!a || !a.date || !(a.employees || []).some(n => nameCoreKey(n) === me)) return;
+    if (!reviewCreditPays(a)) return;
     const wk = payWeekStartOf(a.date);
     if (wk === thisWeek) { reviews.thisWeek.count++; reviews.thisWeek.items.push({ date: a.date, reviewer: String(a.reviewerName || a.author || '').slice(0, 60) }); }
     else if (wk === lastWeek) reviews.lastWeek.count++;
@@ -2855,7 +2860,10 @@ app.get('/api/crew/review-shoutouts', async (req, res) => {
     const bonus = Number((st.commission || {}).reviewBonusPerReview) || 0;
     const list = Object.entries(JSON.parse(allocRaw || '{}'))
       .filter(([id, a]) => a && (a.allocatedAt || '') >= REVIEW_POP_START && !seen.has(id) && (a.employees || []).some(n => nameCoreKey(n) === key))
-      .map(([id, a]) => { const r = reviews.get(id) || {}; return { id, authorName: r.authorName || a.reviewerName || 'A customer', photoUrl: r.photoUrl || '', rating: Number(r.rating) || 5, text: r.text || '', date: r.date || a.date, publishedAt: r.publishedAt || null,
+      .map(([id, a]) => { const r = reviews.get(id) || {}; const rating = Number(a.rating) || Number(r.rating) || 5;
+        return { id, authorName: r.authorName || a.reviewerName || 'A customer', photoUrl: r.photoUrl || '', rating, text: r.text || '', date: r.date || a.date, publishedAt: r.publishedAt || null,
+        // Below 5 stars: feedback to read and acknowledge, no bonus.
+        feedback: !reviewCreditPays({ rating }),
         crew: (a.employees || []).filter(n => nameCoreKey(n) !== key) }; })
       .sort((x, y) => String(x.date).localeCompare(String(y.date)));
     res.json({ reviews: list, bonus });

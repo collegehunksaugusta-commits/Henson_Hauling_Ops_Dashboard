@@ -3767,6 +3767,7 @@ window.openEmailDraft = function(o){
     }catch(e){}
   }
   function showReviewShoutout(list, i, bonus){
+    if(list[i] && list[i].feedback) return showReviewFeedback(list, i, bonus);
     const rv = list[i], money = '$' + (bonus % 1 ? bonus.toFixed(2) : bonus);
     const ov = document.getElementById('reviewPopOverlay') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'reviewPopOverlay' }));
     ov.style.cssText = 'position:fixed; inset:0; z-index:199998; background:rgba(20,24,28,.72); display:flex; align-items:center; justify-content:center; padding:18px; overflow-y:auto;';
@@ -3830,6 +3831,37 @@ window.openEmailDraft = function(o){
         btn.disabled = false; btn.textContent = i + 1 < list.length ? 'Next review \u2192' : 'Done \ud83d\udcaa';
         btn.onclick = done;
       }, 900);
+    };
+  }
+  // A review under 5 stars: no celebration and no bonus -- just the review,
+  // to read and acknowledge.
+  function showReviewFeedback(list, i, bonus){
+    const rv = list[i];
+    const ov = document.getElementById('reviewPopOverlay') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'reviewPopOverlay' }));
+    ov.style.cssText = 'position:fixed; inset:0; z-index:199998; background:rgba(20,24,28,.72); display:flex; align-items:center; justify-content:center; padding:18px; overflow-y:auto;';
+    const initial = (rv.authorName || '?').trim().charAt(0).toUpperCase();
+    const avatar = rv.photoUrl
+      ? `<img src="${driverEsc(rv.photoUrl)}" alt="" referrerpolicy="no-referrer" style="width:40px; height:40px; border-radius:50%; object-fit:cover;" onerror="this.outerHTML='<div style=&quot;width:40px; height:40px; border-radius:50%; background:#5f6368; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:18px;&quot;>${driverEsc(initial)}</div>'">`
+      : `<div style="width:40px; height:40px; border-radius:50%; background:#5f6368; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:600; font-size:18px;">${driverEsc(initial)}</div>`;
+    const n = Math.max(0, Math.min(5, rv.rating));
+    const stars = '<span style="color:#fbbc04; font-size:16px; letter-spacing:1px;">' + '\u2605'.repeat(n) + '</span><span style="color:#dadce0; font-size:16px; letter-spacing:1px;">' + '\u2605'.repeat(5 - n) + '</span>';
+    ov.innerHTML = `<div style="background:#fff; color:#202124; width:100%; max-width:420px; border-radius:16px; padding:20px 18px 18px; box-shadow:0 12px 40px rgba(0,0,0,.35); font-family:Roboto, Arial, sans-serif;">
+      <div style="text-align:center; font-size:13px; font-weight:800; letter-spacing:.06em; color:#5f6368;">${list.length > 1 ? `REVIEW ${i + 1} OF ${list.length}` : 'CUSTOMER FEEDBACK'}</div>
+      <div style="text-align:center; font-size:19px; font-weight:800; margin:2px 0 6px;">A customer reviewed your job</div>
+      <div style="text-align:center; font-size:13.5px; color:#5f6368; margin:0 0 14px; line-height:1.4;">Read what they said. Feedback like this is how we get better.</div>
+      <div style="border:1px solid #dadce0; border-radius:12px; padding:14px;">
+        <div style="display:flex; align-items:center; gap:12px;">${avatar}
+          <div style="flex:1; min-width:0;"><div style="font-size:15px; font-weight:500;">${driverEsc(rv.authorName)}</div><div style="font-size:12.5px; color:#70757a;">Google review</div></div></div>
+        <div style="display:flex; align-items:center; gap:8px; margin:10px 0 6px;">${stars}<span style="font-size:13px; color:#70757a;">${driverEsc(rvAgo(rv.publishedAt, rv.date))}</span></div>
+        <div style="font-size:14.5px; line-height:1.5; white-space:pre-wrap; max-height:260px; overflow-y:auto;">${rv.text ? driverEsc(rv.text) : '<em style="color:#70757a;">(Star rating only \u2014 no written review.)</em>'}</div>
+      </div>
+      ${(rv.crew || []).length ? `<div style="font-size:12.5px; color:#70757a; margin:8px 2px 0;">Also on this job: ${rv.crew.map(driverEsc).join(', ')}</div>` : ''}
+      <button type="button" id="rvAck" style="width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:700; background:#3c4043; color:#fff; border:none; border-radius:12px; cursor:pointer; font-family:inherit;">I\u2019ve read this</button>
+    </div>`;
+    document.getElementById('rvAck').onclick = () => {
+      fetch(API_BASE_AUTH + '/api/crew/review-shoutouts/' + encodeURIComponent(rv.id) + '/ack', { method: 'POST', headers: { 'Authorization': 'Bearer ' + driverToken } }).catch(() => {});
+      if(i + 1 < list.length) showReviewShoutout(list, i + 1, bonus);
+      else { ov.remove(); reviewPopOpen = false; }
     };
   }
   window.checkReviewShoutouts = checkReviewShoutouts;
@@ -9948,7 +9980,7 @@ window.openEmailDraft = function(o){
 
     <div class="panel" id="mgrreview_panel_greviews" style="display:none;">
       <h3>Google Reviews</h3>
-      <p class="form-note">New reviews from your Google listing come in automatically every hour. Credit each one to the employees it&rsquo;s about &mdash; every employee credited gets the full review bonus set in Configuration &rarr; Pay, and it shows up on Extra Pay for the week the review was posted.</p>
+      <p class="form-note">New reviews from your Google listing come in automatically every hour. Credit each one to the employees it&rsquo;s about. <strong>Only 5-star reviews earn the bonus</strong> &mdash; every employee credited gets the full amount set in Configuration &rarr; Pay, on Extra Pay for the week the review was posted. Credit lower-star reviews too: the crew gets them in the HUNK Portal as feedback to read and acknowledge, with no bonus.</p>
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:6px 0 4px;">
         <div id="gr_statsLine" style="font-size:13px; color:var(--muted);"></div>
         <div style="display:flex; align-items:center; gap:10px;">
@@ -16338,6 +16370,7 @@ window.openEmailDraft = function(o){
         const reviewCounts = {};
         Object.values(googleReviewAllocations || {}).forEach(a => {
           if(!a || !a.date || a.date < week.weekStart || a.date > week.weekEnd) return;
+          if(window.googleReviewCreditPays && !window.googleReviewCreditPays(a)) return;   // only 5-star reviews pay
           (a.employees || []).forEach(name => { reviewCounts[name] = (reviewCounts[name] || 0) + 1; });
         });
         const reviewBonusCalc = {};
@@ -39144,6 +39177,10 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
     const toStr = dt => `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
     return { weekStart: toStr(monday), weekEnd: toStr(sunday) };
   }
+  // Only 5-star reviews pay. The rating is saved on the credit (credits
+  // saved before this rule have none and still pay).
+  function grPays(r){ const a = grAllocations[r.id] || {}; const rating = Number(a.rating) || (a.employees ? 0 : Number(r.rating)); return !(rating > 0 && rating < 5); }
+  window.googleReviewCreditPays = a => !(a && Number(a.rating) > 0 && Number(a.rating) < 5);
   function grRate(){
     return Number(((window.appSettings || {}).commission || {}).reviewBonusPerReview) || 0;
   }
@@ -39338,7 +39375,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         <td style="padding:8px 4px; border-bottom:1px solid var(--line); white-space:nowrap;">${window.fmtDate(r.date)}</td>
         <td style="padding:8px 4px; border-bottom:1px solid var(--line);">${grReviewCellHtml(r)}</td>
         <td style="padding:8px 4px; border-bottom:1px solid var(--line);">${grEmployeeCheckboxesHtml([])}</td>
-        <td style="padding:8px 4px; border-bottom:1px solid var(--line);"><button type="button" class="gr-save-alloc" data-id="${grEsc(r.id)}" style="background:var(--brand-green); color:#fff; border:none; padding:6px 12px; border-radius:3px; font-size:12px; cursor:pointer;">Allocate</button></td>
+        <td style="padding:8px 4px; border-bottom:1px solid var(--line);"><button type="button" class="gr-save-alloc" data-id="${grEsc(r.id)}" style="background:${Number(r.rating) > 0 && Number(r.rating) < 5 ? '#5f6368' : 'var(--brand-green)'}; color:#fff; border:none; padding:6px 12px; border-radius:3px; font-size:12px; cursor:pointer;">${Number(r.rating) > 0 && Number(r.rating) < 5 ? 'Send as Feedback' : 'Allocate'}</button>${Number(r.rating) > 0 && Number(r.rating) < 5 ? '<div class="form-note" style="margin:4px 0 0; font-size:11px;">Under 5 stars &mdash; no bonus</div>' : ''}</td>
       </tr>`).join('');
     tbody.querySelectorAll('tr[data-id]').forEach(row => grWireExclusivity(row));
     tbody.querySelectorAll('.gr-save-alloc').forEach(btn => btn.addEventListener('click', async (e)=>{
@@ -39352,7 +39389,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       }
       const review = grReviews.find(r => r.id === id);
       if(!review) return;
-      grAllocations[id] = { employees: noneChecked ? [] : checked, date: review.date, allocatedAt: new Date().toISOString() };
+      grAllocations[id] = { employees: noneChecked ? [] : checked, date: review.date, rating: Number(review.rating) || null, allocatedAt: new Date().toISOString() };
       const ok = await grSaveAllocations();
       if(!ok){ delete grAllocations[id]; alert('Save failed \u2014 check your connection and try again.'); return; }
       renderGoogleReviewsAll();
@@ -39379,7 +39416,7 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
       const we = grWeekBounds(ws).weekEnd;
       const reviews = byWeek[ws].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
       const counts = {};
-      reviews.forEach(r => grAllocations[r.id].employees.forEach(n => { counts[n] = (counts[n] || 0) + 1; }));
+      reviews.forEach(r => { if(grPays(r)) grAllocations[r.id].employees.forEach(n => { counts[n] = (counts[n] || 0) + 1; }); });
       const credits = Object.values(counts).reduce((t, c) => t + c, 0);
       const open = grExpandedWeeks.has(ws);
       const today = new Date().toLocaleDateString('en-CA');
@@ -39388,7 +39425,8 @@ ${mfShown('totalEquity') ? `                <th style="text-align:right; padding
         `<tr><td style="padding:3px 12px 3px 0;">${grEsc(n)}</td><td style="text-align:right; padding:3px 12px 3px 0; white-space:nowrap;">${c} review${c === 1 ? '' : 's'}</td><td style="text-align:right; padding:3px 0; width:100px; font-weight:600;">${grMoney(c * rate)}</td></tr>`).join('');
       const reviewRows = reviews.map(r => {
         const al = grAllocations[r.id];
-        const credited = al.employees.length === 0 ? '<span class="form-note" style="font-style:italic;">No One</span>' : al.employees.map(grEsc).join(', ');
+        const credited = (al.employees.length === 0 ? '<span class="form-note" style="font-style:italic;">No One</span>' : al.employees.map(grEsc).join(', '))
+          + (al.employees.length && !grPays(r) ? '<div class="form-note" style="margin:2px 0 0; font-size:11px;">Feedback only &mdash; no bonus</div>' : '');
         return `<tr data-id="${grEsc(r.id)}" style="vertical-align:top;">
           <td style="padding:8px 4px; border-bottom:1px solid var(--line); white-space:nowrap;">${window.fmtDate(r.date)}</td>
           <td style="padding:8px 4px; border-bottom:1px solid var(--line);">${grReviewCellHtml(r)}</td>
