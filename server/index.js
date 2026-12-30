@@ -4823,7 +4823,20 @@ app.get('/api/admin/captain-metrics/for-week', requireAuth, async (req, res) => 
     const weekEnd = weekEndDate.toISOString().slice(0, 10);
 
     const scores = computeCaptainScoresForRange(weekStart, weekEnd, data, weights, data.opsManagerNames, data.activeDriverNames, travelLineCheckStartDate);
-    res.json({ weekStart, scores });
+    // Commission uses a rolling score: the last `rollingWeeks` weeks through
+    // this one, and for anyone with no Captain jobs in that span, the last
+    // 13 weeks. (The week-only scores above still feed the Ops Manager.)
+    const rw = Math.max(1, Math.min(13, Number(req.query.rollingWeeks) || 0));
+    let rolling = null, rollingFallback = null;
+    if (rw) {
+      const back = n => { const d = new Date(weekStart + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 7 * (n - 1)); return d.toISOString().slice(0, 10); };
+      rolling = computeCaptainScoresForRange(back(rw), weekEnd, data, weights, data.opsManagerNames, data.activeDriverNames, travelLineCheckStartDate);
+      const long = computeCaptainScoresForRange(back(13), weekEnd, data, weights, data.opsManagerNames, data.activeDriverNames, travelLineCheckStartDate);
+      const have = new Set(Object.keys(rolling).filter(n => rolling[n] && rolling[n].overall != null).map(nameDedupKey));
+      rollingFallback = {};
+      Object.entries(long).forEach(([n, sc]) => { if (sc && sc.overall != null && !have.has(nameDedupKey(n))) rollingFallback[n] = { overall: sc.overall, weeks: 13 }; });
+    }
+    res.json({ weekStart, scores, rolling, rollingFallback, rollingWeeks: rw || null });
   } catch (err) {
     console.error('Captain Metrics for-week fetch failed:', err.message);
     res.status(500).json({ error: 'Could not load Captain Metrics for that week.' });
@@ -4869,7 +4882,15 @@ app.get('/api/admin/wingman-metrics/for-week', requireAuth, async (req, res) => 
         if (sc.overall !== null) lastKnown[name] = { overall: sc.overall, weekStart: ws };
       });
     });
-    res.json({ weekStart, scores, lastKnown });
+    // Rolling score for commission: the last `rollingWeeks` weeks through
+    // this one (lastKnown above covers anyone not rated in that span).
+    const rw = Math.max(1, Math.min(13, Number(req.query.rollingWeeks) || 0));
+    let rolling = null;
+    if (rw) {
+      const d = new Date(weekStart + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 7 * (rw - 1));
+      rolling = computeWingmanScoresForRange(d.toISOString().slice(0, 10), weekEnd, ratings, activeDriverKeys);
+    }
+    res.json({ weekStart, scores, lastKnown, rolling, rollingWeeks: rw || null });
   } catch (err) {
     console.error('Wingman Metrics for-week fetch failed:', err.message);
     res.status(500).json({ error: 'Could not load Wingman Metrics for that week.' });

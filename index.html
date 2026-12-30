@@ -16481,15 +16481,22 @@ window.openEmailDraft = function(o){
       // A Wingman nobody rated that week is paid on his most recent
       // earlier score (owner's rule, Dec 2026).
       const wingmanLastKnownByWeek = {};
+      // Commission is paid on ROLLING scores -- the last 4 weeks through the
+      // work week -- not just what happened inside that one week (owner's
+      // rule, Dec 2026). Week-only Captain scores still feed the Ops Manager.
+      const COMMISSION_ROLLING_WEEKS = 4;
+      const captainRollingByWeek = {}, captainRollingFallbackByWeek = {}, wingmanRollingByWeek = {};
       await Promise.all(weeksWithRevenueData.flatMap(w => {
         const priorStart = extraPayPriorWeekStart(w.weekStart);
         return [
           (async () => {
             try{
-              const res = await fetch(`${API_BASE}/api/admin/captain-metrics/for-week?weekStart=${priorStart}`, { headers: authHeaders() });
+              const res = await fetch(`${API_BASE}/api/admin/captain-metrics/for-week?weekStart=${priorStart}&rollingWeeks=${COMMISSION_ROLLING_WEEKS}`, { headers: authHeaders() });
               if(!res.ok){ captainScoresByWeek[w.weekStart] = {}; return; }
               const data = await res.json();
               captainScoresByWeek[w.weekStart] = data.scores || {};
+              captainRollingByWeek[w.weekStart] = data.rolling || data.scores || {};
+              captainRollingFallbackByWeek[w.weekStart] = data.rollingFallback || {};
             }catch(err){
               console.error('Captain Metrics for-week fetch failed:', err);
               captainScoresByWeek[w.weekStart] = {};
@@ -16497,10 +16504,11 @@ window.openEmailDraft = function(o){
           })(),
           (async () => {
             try{
-              const res = await fetch(`${API_BASE}/api/admin/wingman-metrics/for-week?weekStart=${priorStart}`, { headers: authHeaders() });
+              const res = await fetch(`${API_BASE}/api/admin/wingman-metrics/for-week?weekStart=${priorStart}&rollingWeeks=${COMMISSION_ROLLING_WEEKS}`, { headers: authHeaders() });
               if(!res.ok){ wingmanScoresByWeek[w.weekStart] = {}; return; }
               const data = await res.json();
               wingmanScoresByWeek[w.weekStart] = data.scores || {};
+              wingmanRollingByWeek[w.weekStart] = data.rolling || data.scores || {};
               wingmanLastKnownByWeek[w.weekStart] = data.lastKnown || {};
             }catch(err){
               console.error('Wingman Metrics for-week fetch failed:', err);
@@ -16516,6 +16524,7 @@ window.openEmailDraft = function(o){
         let omReason = null, omSalariedNote = null;
         const newEmployeeHold = {};   // name -> pay week their commission starts
         const zeroReason = {};        // name -> why no commission was worked out
+        const scoresUsed = {};        // name -> which rolling scores his commission used
         const wingmanAssumed = {};    // name -> {overall, weekStart}: not rated, used his last score
         const priorWeekStart = extraPayPriorWeekStart(w.weekStart);
         const priorWeekBounds = extraPayGetWeekBounds(priorWeekStart);
@@ -16579,9 +16588,20 @@ window.openEmailDraft = function(o){
             // roster Captains who weren't checked there at $0.
             // Match by normalized name against whatever spelling
             // Captain Metrics used for that week.
-            const captainEntry = Object.keys(captainScores).find(cn => nameDedupKey(cn) === key);
-            const captainScore = captainEntry ? captainScores[captainEntry].overall : null;
+            // Rolling: the last 4 weeks through the work week; if he had no
+            // Captain jobs in that span, the last 13 weeks.
+            const capRolling = captainRollingByWeek[w.weekStart] || captainScores;
+            const capFallback = captainRollingFallbackByWeek[w.weekStart] || {};
+            let captainEntry = Object.keys(capRolling).find(cn => nameDedupKey(cn) === key && capRolling[cn] && capRolling[cn].overall != null);
+            let captainScore = captainEntry ? capRolling[captainEntry].overall : null;
+            let captainSpan = COMMISSION_ROLLING_WEEKS;
+            if(captainScore === null){
+              const fb = Object.keys(capFallback).find(cn => nameDedupKey(cn) === key);
+              if(fb){ captainScore = capFallback[fb].overall; captainSpan = capFallback[fb].weeks || 13; }
+            }
             const hasCaptainScore = captainScore !== null && captainScore !== undefined;
+            const usedParts = [];
+            if(hasCaptainScore) usedParts.push(`Captain ${Math.round(captainScore)}% (last ${captainSpan} wks)`);
             if(hasCaptainScore){
               total += revenue * ((Number(commission.driverRate)||0)/100) * (captainScore/100);
             }
@@ -16593,17 +16613,22 @@ window.openEmailDraft = function(o){
             // exists if a Captain rated them. Someone can be a driver,
             // the Ops Manager, AND rated as a wingman all in the same
             // week -- every applicable piece is summed.
-            const wingmanEntry = Object.keys(wingmanScores).find(wn => nameDedupKey(wn) === key);
-            let wingmanScore = wingmanEntry ? wingmanScores[wingmanEntry].overall : null;
-            // No Captain rated him this week: use his most recent earlier score.
+            // Rolling: his Wingman ratings over the last 4 weeks through the
+            // work week; if none, his most recent earlier score.
+            const wingRolling = wingmanRollingByWeek[w.weekStart] || wingmanScores;
+            const wingmanEntry = Object.keys(wingRolling).find(wn => nameDedupKey(wn) === key && wingRolling[wn] && wingRolling[wn].overall != null);
+            let wingmanScore = wingmanEntry ? wingRolling[wingmanEntry].overall : null;
+            if(wingmanScore !== null) usedParts.push(`Wingman ${Math.round(wingmanScore)}% (last ${COMMISSION_ROLLING_WEEKS} wks)`);
             if(wingmanScore === null || wingmanScore === undefined){
               const lastKnown = wingmanLastKnownByWeek[w.weekStart] || {};
               const lkEntry = Object.keys(lastKnown).find(wn => nameDedupKey(wn) === key);
               if(lkEntry && hours > 0){
                 wingmanScore = lastKnown[lkEntry].overall;
                 wingmanAssumed[name] = lastKnown[lkEntry];
+                usedParts.push(`Wingman ${Math.round(wingmanScore)}% (last rated wk of ${window.fmtDate(lastKnown[lkEntry].weekStart)})`);
               }
             }
+            if(usedParts.length) scoresUsed[name] = usedParts.join(' \u00b7 ');
             if(wingmanScore !== null && wingmanScore !== undefined){
               total += revenue * ((Number(commission.wingmanRate)||0)/100) * (wingmanScore/100);
             }
@@ -16611,8 +16636,8 @@ window.openEmailDraft = function(o){
             else {
               const wk = extraPayWeekLabel(priorWeekBounds);
               if(!(hours > 0)) zeroReason[name] = `No hours for him on the payroll for ${wk} (or his name is spelled differently there).`;
-              else if(!hasCaptainScore && (wingmanScore === null || wingmanScore === undefined)) zeroReason[name] = `No Captain Metrics score and no Wingman rating for ${wk} or any week before it. Wingman ratings only count if he's marked Wingman on the Employee Roster.`;
-              else zeroReason[name] = `His score for ${wk} was 0%.`;
+              else if(!hasCaptainScore && (wingmanScore === null || wingmanScore === undefined)) zeroReason[name] = `No Captain jobs in the last 13 weeks and no Wingman rating ever. Wingman ratings only count if he's marked Wingman on the Employee Roster.`;
+              else zeroReason[name] = `His rolling score is 0%.`;
             }
           });
           // Second pass: the ceiling is the most hours among those earning crew commission.
@@ -16707,7 +16732,7 @@ window.openEmailDraft = function(o){
         }
         const opsManagerName = opsManagerAssignmentKey ? (w.names || []).find(n => nameDedupKey(n) === opsManagerAssignmentKey) : null;
         const noOpsManagerSelected = !opsManagerAssignmentKey && Number(commission.opsManagerRate) > 0;
-        return Object.assign({}, w, { omWaitingPayroll: !(revenue > 0), omConvertedRevenue, omScoreVal, omHoursVal, omHoursActual, omSalaried, omRatePct: Number(commission.opsManagerRate) || 0, commissionCapNote, commissionCapBinding, opsManagerName, omReason, omSalariedNote, noOpsManagerSelected, commissionCalc, newEmployeeHold, zeroReason, wingmanAssumed, commissionSourceWeek: priorWeekBounds, commissionSourceAvailable: revenue > 0, opsManagerScoreNote });
+        return Object.assign({}, w, { omWaitingPayroll: !(revenue > 0), omConvertedRevenue, omScoreVal, omHoursVal, omHoursActual, omSalaried, omRatePct: Number(commission.opsManagerRate) || 0, commissionCapNote, commissionCapBinding, opsManagerName, omReason, omSalariedNote, noOpsManagerSelected, commissionCalc, newEmployeeHold, zeroReason, wingmanAssumed, scoresUsed, commissionSourceWeek: priorWeekBounds, commissionSourceAvailable: revenue > 0, opsManagerScoreNote });
       });
 
       renderExtraPayWeeksList(weeksData);
@@ -17207,7 +17232,7 @@ window.openEmailDraft = function(o){
         </div>` : ''}</td>
         <td style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line);">${extraPayMoney(tips)}</td>
         <td style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line);"><input type="number" min="0" step="0.01" class="extraPay-reviewBonus" data-auto="${reviewAuto}" value="${reviewBonusValue.toFixed(2)}" style="${reviewBonusStyle}"${reviewBonusTitle}></td>
-        <td style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line);"><input type="number" min="0" step="0.01" class="extraPay-commission" data-auto="${autoCommission.toFixed(2)}" value="${commissionValue.toFixed(2)}" style="${commissionStyle}"${commissionTitle}>${w.newEmployeeHold && w.newEmployeeHold[name] && manual.commission === undefined ? `<div style="font-size:10.5px; color:#8a6d00; white-space:nowrap;" title="New Employee waiting period (Configuration -> Commission)">New employee &mdash; starts wk of ${window.fmtDate(w.newEmployeeHold[name])}</div>` : ''}${w.wingmanAssumed && w.wingmanAssumed[name] && manual.commission === undefined ? `<div style="font-size:10.5px; color:#666; white-space:nowrap;" title="No Captain rated him that week, so his most recent Wingman score is used">Not rated &mdash; using last score (${w.wingmanAssumed[name].overall}%, wk of ${window.fmtDate(w.wingmanAssumed[name].weekStart)})</div>` : ''}${!(w.newEmployeeHold && w.newEmployeeHold[name]) && w.opsManagerName !== name && manual.commission === undefined && !autoCommission && w.zeroReason && w.zeroReason[name] ? `<div style="font-size:10.5px; color:#8a6d00; max-width:200px; margin-left:auto; line-height:1.3;" title="Why there's no commission">$0: ${extraPayEsc(w.zeroReason[name])}</div>` : ''}${manual.commission !== undefined && Number(manual.commission) === 0 && autoCommission > 0 ? `<div style="font-size:10.5px; color:#8a6d00; max-width:200px; margin-left:auto; line-height:1.3;">Saved as $0 &mdash; works out to ${extraPayMoney(autoCommission)}. Clear the box and save to use it.</div>` : ''}${w.opsManagerName === name && manual.commission === undefined && (w.omReason || w.omSalariedNote) ? `<div style="font-size:10.5px; color:${w.omReason ? '#8a6d00' : 'var(--muted)'}; max-width:190px; margin-left:auto;" title="Ops Manager commission">${extraPayEsc(w.omReason || w.omSalariedNote)}</div>` : ''}</td>
+        <td style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line);"><input type="number" min="0" step="0.01" class="extraPay-commission" data-auto="${autoCommission.toFixed(2)}" value="${commissionValue.toFixed(2)}" style="${commissionStyle}"${commissionTitle}>${w.newEmployeeHold && w.newEmployeeHold[name] && manual.commission === undefined ? `<div style="font-size:10.5px; color:#8a6d00; white-space:nowrap;" title="New Employee waiting period (Configuration -> Commission)">New employee &mdash; starts wk of ${window.fmtDate(w.newEmployeeHold[name])}</div>` : ''}${w.scoresUsed && w.scoresUsed[name] && manual.commission === undefined && autoCommission > 0 ? `<div style="font-size:10.5px; color:#666; max-width:220px; margin-left:auto; line-height:1.3;" title="Commission uses rolling scores, not just the one work week">${extraPayEsc(w.scoresUsed[name])}</div>` : ''}${!(w.newEmployeeHold && w.newEmployeeHold[name]) && w.opsManagerName !== name && manual.commission === undefined && !autoCommission && w.zeroReason && w.zeroReason[name] ? `<div style="font-size:10.5px; color:#8a6d00; max-width:200px; margin-left:auto; line-height:1.3;" title="Why there's no commission">$0: ${extraPayEsc(w.zeroReason[name])}</div>` : ''}${manual.commission !== undefined && Number(manual.commission) === 0 && autoCommission > 0 ? `<div style="font-size:10.5px; color:#8a6d00; max-width:200px; margin-left:auto; line-height:1.3;">Saved as $0 &mdash; works out to ${extraPayMoney(autoCommission)}. Clear the box and save to use it.</div>` : ''}${w.opsManagerName === name && manual.commission === undefined && (w.omReason || w.omSalariedNote) ? `<div style="font-size:10.5px; color:${w.omReason ? '#8a6d00' : 'var(--muted)'}; max-width:190px; margin-left:auto;" title="Ops Manager commission">${extraPayEsc(w.omReason || w.omSalariedNote)}</div>` : ''}</td>
         <td class="extraPay-damage" style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); color:#b3261e; font-weight:600;"${damage ? ` title="Damage claims entered this week:\n${extraPayEsc(damage.claims.join('\n'))}\nTotal ${extraPayMoney(damage.total)} \u2014 comes off commission, never below $0."` : ''}></td>
         <td class="extraPay-costRecovery" style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); color:#b3261e; font-weight:600;"${costRec ? ` title="${extraPayEsc(costRec.lines.join('\n'))}"` : ''}>${costRec ? '\u2212' + extraPayMoney(costRec.total) : '<span style="color:var(--muted); font-weight:400;">\u2014</span>'}</td>
         <td class="extraPay-loan" style="text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); color:#b3261e; font-weight:600;"${loanRep ? ` title="${extraPayEsc(loanRep.lines.join('\n'))}"` : ''}>${loanRep ? '\u2212' + extraPayMoney(loanRep.total) : '<span style="color:var(--muted); font-weight:400;">\u2014</span>'}</td>
